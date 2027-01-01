@@ -202,12 +202,27 @@ type Instrument struct {
 	ID        int64     `json:"id"`
 	Kind      string    `json:"kind"`
 	Name      string    `json:"name"`
+	Code      *string   `json:"code"`
 	CreatedAt time.Time `json:"-"`
+}
+
+type Listing struct {
+	Kind  string          `json:"kind" gorm:"primaryKey"`
+	Code  string          `json:"code" gorm:"primaryKey"`
+	Name  string          `json:"name"`
+	Date  Date            `json:"date"`
+	Price decimal.Decimal `json:"price"`
+}
+
+type PriceDownload struct {
+	Kind         string `gorm:"primaryKey"`
+	DownloadedAt time.Time
 }
 
 type Trade struct {
 	ID            int64           `json:"id"`
 	InstrumentID  int64           `json:"instrumentId"`
+	Opening       bool            `json:"opening"`
 	Side          string          `json:"side"`
 	Date          Date            `json:"date"`
 	Quantity      decimal.Decimal `json:"quantity"`
@@ -232,6 +247,12 @@ type Sip struct {
 	EndDate      *Date     `json:"endDate"`
 	CreatedAt    time.Time `json:"-"`
 	SoftDelete
+}
+
+type SipChange struct {
+	SipID  int64 `json:"-" gorm:"primaryKey"`
+	Month  Date  `json:"month" gorm:"primaryKey"`
+	Amount int64 `json:"amount"`
 }
 
 type SipInstalment struct {

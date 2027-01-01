@@ -12,6 +12,8 @@ import (
 type TradeInput struct {
 	Kind      string          `json:"kind"`
 	Name      string          `json:"name"`
+	Code      *string         `json:"code"`
+	Opening   bool            `json:"opening"`
 	Side      string          `json:"side"`
 	Date      model.Date      `json:"date"`
 	Quantity  decimal.Decimal `json:"quantity"`
@@ -59,7 +61,7 @@ ORDER BY t.date DESC, t.id DESC`).Scan(&trades).Error
 
 func (s *Service) CreateTrade(in TradeInput) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		instrument, err := findOrCreateInstrument(tx, in.Kind, in.Name)
+		instrument, err := findOrCreateInstrument(tx, in.Kind, in.Name, in.Code)
 		if err != nil {
 			return err
 		}
@@ -112,6 +114,10 @@ func deleteTrade(tx *gorm.DB, id int64) (model.Deletion, error) {
 }
 
 func (s *Service) saveTrade(tx *gorm.DB, trade *model.Trade, instrument model.Instrument, in TradeInput) error {
+	in, err := readOpening(instrument.Kind, in)
+	if err != nil {
+		return err
+	}
 	if in.Side != model.SideBuy && in.Side != model.SideSell {
 		return invalid("Choose buy or sell.")
 	}
@@ -143,6 +149,7 @@ func (s *Service) saveTrade(tx *gorm.DB, trade *model.Trade, instrument model.In
 	}
 
 	trade.InstrumentID = instrument.ID
+	trade.Opening = in.Opening
 	trade.Side = in.Side
 	trade.Date = in.Date
 	trade.Quantity = in.Quantity
@@ -157,6 +164,27 @@ func (s *Service) saveTrade(tx *gorm.DB, trade *model.Trade, instrument model.In
 		return err
 	}
 	return checkHoldings(tx, instrument.ID)
+}
+
+func readOpening(kind string, in TradeInput) (TradeInput, error) {
+	if !in.Opening {
+		return in, nil
+	}
+	in.Side = model.SideBuy
+	in.Charges = 0
+	in.AccountID = nil
+	in.WalletID = nil
+	if kind != model.InstrumentMutualFund {
+		return in, nil
+	}
+	if err := checkQuantity("The units you hold", in.Quantity); err != nil {
+		return in, err
+	}
+	if err := checkAmount("The amount invested", in.Amount); err != nil {
+		return in, err
+	}
+	in.Price = decimal.NewFromInt(in.Amount).Shift(-2).Div(in.Quantity).Round(4)
+	return in, nil
 }
 
 func tradeAmount(kind string, in TradeInput) (int64, error) {

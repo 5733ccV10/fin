@@ -96,6 +96,17 @@ func listTransactions(app *service.Service) gin.HandlerFunc {
 	}
 }
 
+func listListings(app *service.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		listings, err := app.Listings(c.Query("kind"), c.Query("text"))
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, listings)
+	}
+}
+
 func queryDate(c *gin.Context, name string, target *model.Date) error {
 	text := c.Query(name)
 	if text == "" {

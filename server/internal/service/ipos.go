@@ -101,7 +101,7 @@ func (s *Service) AllotIpo(id int64, in AllotInput) error {
 			return invalid("The issue price can't be more than the price you applied at.")
 		}
 
-		instrument, err := findOrCreateInstrument(tx, model.InstrumentStock, ipo.Name)
+		instrument, err := findOrCreateInstrument(tx, model.InstrumentStock, ipo.Name, nil)
 		if err != nil {
 			return err
 		}
