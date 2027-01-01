@@ -1,25 +1,18 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api, messageOf } from "./api";
+import { focusList } from "./keyboard";
+import { createStore, say, useStore } from "./store";
 
 export type Loading<T> = { data?: T; error?: string };
 
-let version = 0;
-const listeners = new Set<() => void>();
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+const version = createStore(0);
 
 export function refresh() {
-  version += 1;
-  listeners.forEach((listener) => listener());
+  version.set(version.get() + 1);
 }
 
 export function useApi<T>(path: string): Loading<T> {
-  const current = useSyncExternalStore(subscribe, () => version);
+  const current = useStore(version);
   const [state, setState] = useState<Loading<T>>({});
 
   useEffect(() => {
@@ -40,14 +33,32 @@ export function useApi<T>(path: string): Loading<T> {
   return state;
 }
 
-export function useHash(): string {
-  return useSyncExternalStore(
-    (listener) => {
-      window.addEventListener("hashchange", listener);
-      return () => window.removeEventListener("hashchange", listener);
-    },
-    () => window.location.hash.replace(/^#\/?/, ""),
-  );
+function readAddress(): string {
+  return window.location.hash.replace(/^#\/?/, "");
+}
+
+export type Route = { path: string; tab: string; query: string };
+
+export function useRoute(): Route {
+  const address = useSyncExternalStore((listener) => {
+    window.addEventListener("hashchange", listener);
+    return () => window.removeEventListener("hashchange", listener);
+  }, readAddress);
+  const [place = "", query = ""] = address.split("?");
+  const [path = "", tab = ""] = place.split("/");
+  return { path, tab, query };
+}
+
+export function navigate(address: string) {
+  say("");
+  if (readAddress() === address) {
+    focusList();
+    return;
+  }
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
+  window.location.hash = `#/${address}`;
 }
 
 export function useForm<T extends object>(initial: T) {

@@ -1,24 +1,30 @@
-import { useState } from "react";
 import { api } from "../api";
-import { FormDialog } from "../components/Dialog";
-import { Empty, Loaded, PageHeader, Section, Tag } from "../components/Display";
-import { TextField } from "../components/Fields";
-import { useApi, useForm } from "../hooks";
+import { confirmDelete, FormDialog, showDialog } from "../components/Dialog";
+import { Loaded, Tag } from "../components/Display";
+import { ArchivedField, TextField } from "../components/Fields";
+import { List, type Column, type RowAction } from "../components/List";
+import { navigate, useApi, useForm } from "../hooks";
+import { useCommands } from "../keyboard";
 import type { Category, CategoryKind } from "../types";
-
-type Editing = { kind: CategoryKind; category?: Category };
 
 const groups: { kind: CategoryKind; title: string }[] = [
   { kind: "expense", title: "Spending" },
   { kind: "income", title: "Income" },
 ];
 
-function CategoryDialog({ kind, category, onClose }: Editing & { onClose: () => void }) {
+function CategoryDialog({
+  kind,
+  category,
+  onClose,
+}: {
+  kind: CategoryKind;
+  category?: Category;
+  onClose: () => void;
+}) {
   const { values, set } = useForm({
     name: category?.name ?? "",
     archived: category?.archived ?? false,
   });
-  const fixed = category?.code != null;
 
   const save = async () => {
     const body = { ...values, kind };
@@ -30,10 +36,6 @@ function CategoryDialog({ kind, category, onClose }: Editing & { onClose: () => 
       title={category ? "Edit category" : `Add ${kind === "expense" ? "spending" : "income"} category`}
       onClose={onClose}
       onSubmit={save}
-      onDelete={
-        category && !fixed ? () => api.remove(`/categories/${category.id}`) : undefined
-      }
-      deleteQuestion="Delete this category? This only works if no transaction uses it."
     >
       <TextField
         label="Name"
@@ -41,67 +43,82 @@ function CategoryDialog({ kind, category, onClose }: Editing & { onClose: () => 
         required
         onChange={(name) => set("name", name)}
       />
-      {category && !fixed && (
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={values.archived}
-            onChange={(event) => set("archived", event.target.checked)}
-          />
-          Archived (hidden when adding transactions)
-        </label>
+      {category && category.code === null && (
+        <ArchivedField
+          value={values.archived}
+          onChange={(archived) => set("archived", archived)}
+        />
       )}
     </FormDialog>
   );
 }
 
+const columns: Column<Category>[] = [
+  {
+    label: "Category",
+    cell: (category) => (
+      <>
+        {category.name} {category.archived && <Tag>Archived</Tag>}
+      </>
+    ),
+  },
+];
+
+const actions: RowAction<Category>[] = [
+  {
+    key: "Enter",
+    label: "Transactions",
+    run: (category) => navigate(`transactions?categoryId=${category.id}`),
+  },
+  {
+    key: "e",
+    label: "Edit",
+    run: (category) =>
+      showDialog((close) => (
+        <CategoryDialog kind={category.kind} category={category} onClose={close} />
+      )),
+  },
+  {
+    key: "Delete",
+    label: "Delete",
+    when: (category) => category.code === null,
+    run: (category) =>
+      confirmDelete(
+        "Delete category",
+        `Delete ${category.name}? This only works if no transaction uses it.`,
+        `/categories/${category.id}`,
+      ),
+  },
+];
+
+function addCategory(kind: CategoryKind) {
+  showDialog((close) => <CategoryDialog kind={kind} onClose={close} />);
+}
+
 export function CategoriesPage() {
   const categories = useApi<Category[]>("/categories");
-  const [editing, setEditing] = useState<Editing>();
+  useCommands("page", [
+    { key: "a", label: "Add spending", run: () => addCategory("expense") },
+    { key: "i", label: "Add income", run: () => addCategory("income") },
+  ]);
 
   return (
-    <>
-      <PageHeader title="Categories" />
-      <Loaded from={categories}>
-        {(data) => (
-          <div className="columns">
-            {groups.map(({ kind, title }) => {
-              const group = data.filter((category) => category.kind === kind);
-              return (
-                <Section
-                  key={kind}
-                  title={title}
-                  action={
-                    <button type="button" className="link" onClick={() => setEditing({ kind })}>
-                      Add
-                    </button>
-                  }
-                >
-                  {group.length === 0 && <Empty>No categories yet.</Empty>}
-                  <ul className="list">
-                    {group.map((category) => (
-                      <li key={category.id}>
-                        <span>
-                          {category.name} {category.archived && <Tag>Archived</Tag>}
-                        </span>
-                        <button
-                          type="button"
-                          className="link"
-                          aria-label={`Edit ${category.name}`}
-                          onClick={() => setEditing({ kind, category })}
-                        >
-                          Edit
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </Section>
-              );
-            })}
-          </div>
-        )}
-      </Loaded>
-      {editing && <CategoryDialog {...editing} onClose={() => setEditing(undefined)} />}
-    </>
+    <Loaded from={categories}>
+      {(data) => (
+        <div className="halves">
+          {groups.map(({ kind, title }) => (
+            <List
+              key={kind}
+              title={title}
+              columns={columns}
+              rows={data.filter((category) => category.kind === kind)}
+              rowKey={(category) => category.id}
+              actions={actions}
+              empty="No categories yet."
+            />
+          ))}
+        </div>
+      )}
+    </Loaded>
   );
 }

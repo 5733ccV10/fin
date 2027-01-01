@@ -1,41 +1,18 @@
-import { useState } from "react";
 import { api } from "../../api";
-import { FormDialog } from "../../components/Dialog";
-import { actionsHeading, Empty, Gain, Loaded, Section, Table, Tag } from "../../components/Display";
+import { confirmDelete, FormDialog, showDialog } from "../../components/Dialog";
+import { Gain, Loaded, Note, Tag } from "../../components/Display";
 import { DateField, NumberField, TextField } from "../../components/Fields";
-import { formatDate, formatMoney, formatNumber, formatPrice, parseDecimal, today } from "../../format";
-import { useApi, useForm } from "../../hooks";
+import { List, type Column, type RowAction } from "../../components/List";
+import { formatAmount, formatDate, formatNumber, parseDecimal, today } from "../../format";
+import { navigate, useApi, useForm } from "../../hooks";
+import { useCommands } from "../../keyboard";
 import type { Holding, InstrumentKind, Trade } from "../../types";
 import { TradeDialog } from "./TradeDialog";
 
-const holdingHeadings = [
-  { label: "Name" },
-  { label: "Quantity", numeric: true },
-  { label: "Cost", numeric: true },
-  { label: "Latest price", numeric: true },
-  { label: "Value", numeric: true },
-  { label: "Profit or loss", numeric: true },
-  { label: "From sales", numeric: true },
-  actionsHeading,
+const groups: { kind: InstrumentKind; title: string; empty: string }[] = [
+  { kind: "stock", title: "Stocks", empty: "No stocks yet. Press A to add a trade." },
+  { kind: "mutual_fund", title: "Mutual funds", empty: "No funds yet. Press F to add a trade." },
 ];
-
-const tradeHeadings = [
-  { label: "Date" },
-  { label: "Name" },
-  { label: "Side" },
-  { label: "Quantity", numeric: true },
-  { label: "Price", numeric: true },
-  { label: "Total", numeric: true },
-  { label: "Account" },
-  actionsHeading,
-];
-
-const groups: { kind: InstrumentKind; title: string; add: string; empty: string }[] = [
-  { kind: "stock", title: "Stocks", add: "Add stock trade", empty: "No stocks yet." },
-  { kind: "mutual_fund", title: "Mutual funds", add: "Add fund trade", empty: "No mutual funds yet." },
-];
-
-type Change = { action: "price" | "rename"; holding: Holding };
 
 function PriceDialog({ holding, onClose }: { holding: Holding; onClose: () => void }) {
   const { values, set } = useForm({ date: today(), price: "" });
@@ -67,7 +44,7 @@ function RenameDialog({ holding, onClose }: { holding: Holding; onClose: () => v
     <FormDialog
       title={`Rename ${holding.name}`}
       onClose={onClose}
-      onSubmit={() => api.put(`/instruments/${holding.instrumentId}`, { name: values.name })}
+      onSubmit={() => api.put(`/instruments/${holding.instrumentId}`, values)}
     >
       <TextField
         label="Name"
@@ -79,132 +56,151 @@ function RenameDialog({ holding, onClose }: { holding: Holding; onClose: () => v
   );
 }
 
-function HoldingRow({ holding, onChange }: { holding: Holding; onChange: (change: Change) => void }) {
-  const sold = Number(holding.quantity) === 0;
-  return (
-    <tr>
-      <td>
-        {holding.name} {sold && <Tag>Sold</Tag>}
-      </td>
-      <td className="number">{sold ? "–" : formatNumber(holding.quantity)}</td>
-      <td className="number">{sold ? "–" : formatMoney(holding.cost)}</td>
-      <td className="number">
-        {!sold && holding.price ? formatPrice(holding.price) : "–"}
-        {!sold && holding.priceDate && <span className="sub">{formatDate(holding.priceDate)}</span>}
-      </td>
-      <td className="number">{sold ? "–" : formatMoney(holding.value)}</td>
-      <td className="number">{sold ? "–" : <Gain paise={holding.unrealised} />}</td>
-      <td className="number">{holding.realised === 0 ? "–" : <Gain paise={holding.realised} />}</td>
-      <td className="row-actions">
-        {!sold && (
-          <button
-            type="button"
-            className="link"
-            onClick={() => onChange({ action: "price", holding })}
-          >
-            Update price
-          </button>
-        )}
-        <button
-          type="button"
-          className="link"
-          onClick={() => onChange({ action: "rename", holding })}
-        >
-          Rename
-        </button>
-      </td>
-    </tr>
-  );
+function isSold(holding: Holding): boolean {
+  return Number(holding.quantity) === 0;
+}
+
+const holdingColumns: Column<Holding>[] = [
+  {
+    label: "Name",
+    cell: (holding) => (
+      <>
+        {holding.name} {isSold(holding) && <Tag>Sold</Tag>}
+      </>
+    ),
+  },
+  {
+    label: "Quantity",
+    end: true,
+    cell: (holding) => (isSold(holding) ? "–" : formatNumber(holding.quantity)),
+  },
+  {
+    label: "Cost",
+    end: true,
+    cell: (holding) => (isSold(holding) ? "–" : formatAmount(holding.cost)),
+  },
+  {
+    label: "Price",
+    end: true,
+    cell: (holding) => (!isSold(holding) && holding.price ? formatNumber(holding.price) : "–"),
+  },
+  {
+    label: "As of",
+    cell: (holding) =>
+      !isSold(holding) && holding.priceDate ? formatDate(holding.priceDate) : "–",
+  },
+  {
+    label: "Value",
+    end: true,
+    cell: (holding) => (isSold(holding) ? "–" : formatAmount(holding.value)),
+  },
+  {
+    label: "Profit or loss",
+    end: true,
+    cell: (holding) => (isSold(holding) ? "–" : <Gain paise={holding.unrealised} />),
+  },
+  {
+    label: "From sales",
+    end: true,
+    cell: (holding) => (holding.realised === 0 ? "–" : <Gain paise={holding.realised} />),
+  },
+];
+
+const holdingActions: RowAction<Holding>[] = [
+  {
+    key: "Enter",
+    label: "Update price",
+    when: (holding) => !isSold(holding),
+    run: (holding) => showDialog((close) => <PriceDialog holding={holding} onClose={close} />),
+  },
+  {
+    key: "r",
+    label: "Rename",
+    run: (holding) => showDialog((close) => <RenameDialog holding={holding} onClose={close} />),
+  },
+];
+
+const tradeColumns: Column<Trade>[] = [
+  { label: "Date", cell: (trade) => formatDate(trade.date) },
+  { label: "Name", cell: (trade) => trade.name },
+  { label: "Side", cell: (trade) => (trade.side === "buy" ? "Buy" : "Sell") },
+  { label: "Note", cell: (trade) => <Note text={trade.note} /> },
+  { label: "Quantity", end: true, cell: (trade) => formatNumber(trade.quantity) },
+  { label: "Price", end: true, cell: (trade) => formatNumber(trade.price) },
+  { label: "Total", end: true, cell: (trade) => formatAmount(trade.amount) },
+  { label: "Account", cell: (trade) => trade.accountName ?? "–" },
+];
+
+const tradeActions: RowAction<Trade>[] = [
+  {
+    key: "Enter",
+    label: (trade) => (trade.fromIpo ? "Go to IPOs" : "Edit"),
+    run: (trade) => {
+      if (trade.fromIpo) {
+        navigate("investments/ipos");
+      } else {
+        showDialog((close) => <TradeDialog kind={trade.kind} trade={trade} onClose={close} />);
+      }
+    },
+  },
+  {
+    key: "Delete",
+    label: "Delete",
+    when: (trade) => !trade.fromIpo,
+    run: (trade) =>
+      confirmDelete(
+        "Delete trade",
+        trade.fromSip
+          ? `Delete this ${trade.name} trade? Its SIP instalment will be waiting to be recorded again.`
+          : `Delete this ${trade.name} trade? Holdings and the account balance will change.`,
+        `/trades/${trade.id}`,
+      ),
+  },
+];
+
+function addTrade(kind: InstrumentKind) {
+  showDialog((close) => <TradeDialog kind={kind} onClose={close} />);
 }
 
 export function HoldingsTab() {
   const holdings = useApi<Holding[]>("/holdings");
   const trades = useApi<Trade[]>("/trades");
-  const [change, setChange] = useState<Change>();
-  const [trading, setTrading] = useState<{ kind: InstrumentKind; trade?: Trade }>();
+  useCommands("page", [
+    { key: "a", label: "Add stock trade", run: () => addTrade("stock") },
+    { key: "f", label: "Add fund trade", run: () => addTrade("mutual_fund") },
+  ]);
 
   return (
-    <>
-      <Loaded from={holdings}>
-        {(data) =>
-          groups.map((group) => {
-            const owned = data
-              .filter((holding) => holding.kind === group.kind)
-              .sort((a, b) => b.value - a.value);
-            return (
-              <Section
-                key={group.kind}
-                title={group.title}
-                action={
-                  <button
-                    type="button"
-                    className="button"
-                    onClick={() => setTrading({ kind: group.kind })}
-                  >
-                    {group.add}
-                  </button>
-                }
-              >
-                {owned.length === 0 ? (
-                  <Empty>{group.empty}</Empty>
-                ) : (
-                  <Table headings={holdingHeadings}>
-                    {owned.map((holding) => (
-                      <HoldingRow key={holding.instrumentId} holding={holding} onChange={setChange} />
-                    ))}
-                  </Table>
-                )}
-              </Section>
-            );
-          })
-        }
-      </Loaded>
-      <Section title="Trades">
+    <Loaded from={holdings}>
+      {(owned) => (
         <Loaded from={trades}>
-          {(data) =>
-            data.length === 0 ? (
-              <Empty>Trades you add, SIP instalments and IPO allotments show up here.</Empty>
-            ) : (
-              <Table headings={tradeHeadings}>
-                {data.map((trade) => (
-                  <tr key={trade.id}>
-                    <td className="nowrap">{formatDate(trade.date)}</td>
-                    <td>
-                      {trade.name}
-                      {trade.note && <span className="sub">{trade.note}</span>}
-                    </td>
-                    <td>{trade.side === "buy" ? "Buy" : "Sell"}</td>
-                    <td className="number">{formatNumber(trade.quantity)}</td>
-                    <td className="number">{formatPrice(trade.price)}</td>
-                    <td className="number">{formatMoney(trade.amount)}</td>
-                    <td>{trade.accountName ?? "–"}</td>
-                    <td className="row-actions">
-                      {trade.fromIpo ? (
-                        <a href="#/investments/ipos">View IPO</a>
-                      ) : (
-                        <button
-                          type="button"
-                          className="link"
-                          onClick={() => setTrading({ kind: trade.kind, trade })}
-                        >
-                          Edit
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </Table>
-            )
-          }
+          {(made) => (
+            <>
+              {groups.map(({ kind, title, empty }) => (
+                <List
+                  key={kind}
+                  title={title}
+                  columns={holdingColumns}
+                  rows={owned
+                    .filter((holding) => holding.kind === kind)
+                    .sort((a, b) => b.value - a.value)}
+                  rowKey={(holding) => holding.instrumentId}
+                  actions={holdingActions}
+                  empty={empty}
+                />
+              ))}
+              <List
+                title="Trades"
+                columns={tradeColumns}
+                rows={made}
+                rowKey={(trade) => trade.id}
+                actions={tradeActions}
+                empty="Trades you add, SIP instalments and IPO allotments show up here."
+              />
+            </>
+          )}
         </Loaded>
-      </Section>
-      {trading && <TradeDialog {...trading} onClose={() => setTrading(undefined)} />}
-      {change?.action === "price" && (
-        <PriceDialog holding={change.holding} onClose={() => setChange(undefined)} />
       )}
-      {change?.action === "rename" && (
-        <RenameDialog holding={change.holding} onClose={() => setChange(undefined)} />
-      )}
-    </>
+    </Loaded>
   );
 }

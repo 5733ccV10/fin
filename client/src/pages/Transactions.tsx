@@ -1,18 +1,50 @@
-import { useEffect, useState } from "react";
-import { Empty, Loaded, PageHeader } from "../components/Display";
-import { TransactionTable } from "../components/TransactionTable";
-import { useApi, useForm } from "../hooks";
+import { useEffect, useRef, useState } from "react";
+import { Loaded } from "../components/Display";
+import { DateField, SelectField, type Choice } from "../components/Fields";
+import { TransactionList } from "../components/TransactionList";
+import { navigate, useApi, useForm } from "../hooks";
+import { focusList, useCommands, type Command } from "../keyboard";
 import type { Account, Category, TransactionPage } from "../types";
 
 const pageSize = 50;
 const noFilters = { from: "", to: "", accountId: "", categoryId: "", kind: "", text: "" };
 
-export function TransactionsPage() {
+type Filters = typeof noFilters;
+
+const everything: Choice = { value: "", label: "All" };
+
+const kinds: Choice[] = [
+  everything,
+  { value: "expense", label: "Expense" },
+  { value: "income", label: "Income" },
+  { value: "transfer", label: "Transfer" },
+  { value: "investment", label: "Investment" },
+  { value: "loan", label: "Loan" },
+  { value: "adjustment", label: "Adjustment" },
+];
+
+function filtersFrom(query: string): Filters {
+  const given = new URLSearchParams(query);
+  const filters = { ...noFilters };
+  for (const name of Object.keys(noFilters) as (keyof Filters)[]) {
+    filters[name] = given.get(name) ?? "";
+  }
+  return filters;
+}
+
+function leaveFilters() {
+  if (!focusList() && document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
+}
+
+export function TransactionsPage({ query }: { query: string }) {
   const accounts = useApi<Account[]>("/accounts");
   const categories = useApi<Category[]>("/categories");
-  const { values, set } = useForm(noFilters);
-  const [text, setText] = useState("");
+  const { values, set } = useForm(filtersFrom(query));
+  const [text, setText] = useState(values.text);
   const [offset, setOffset] = useState(0);
+  const search = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -22,18 +54,23 @@ export function TransactionsPage() {
     return () => clearTimeout(timer);
   }, [values.text]);
 
-  const change = (key: keyof typeof noFilters, value: string) => {
+  useEffect(() => {
+    if (new URLSearchParams(query).has("find")) search.current?.focus();
+  }, [query]);
+
+  const change = (key: keyof Filters, value: string) => {
     set(key, value);
     if (key !== "text") setOffset(0);
   };
 
-  const query = new URLSearchParams({ limit: String(pageSize), offset: String(offset) });
+  const wanted = new URLSearchParams({ limit: String(pageSize), offset: String(offset) });
   for (const [name, value] of Object.entries({ ...values, text })) {
-    if (value) query.set(name, value);
+    if (value) wanted.set(name, value);
   }
-  const page = useApi<TransactionPage>(`/transactions?${query}`);
+  const page = useApi<TransactionPage>(`/transactions?${wanted}`);
   const filtered = Object.values(values).some(Boolean);
   const total = page.data?.total ?? 0;
+  const last = Math.min(offset + pageSize, total);
 
   useEffect(() => {
     if (page.data && offset > 0 && offset >= page.data.total) {
@@ -41,116 +78,106 @@ export function TransactionsPage() {
     }
   }, [page.data, offset]);
 
+  const commands: Command[] = [
+    { key: "/", label: "Search and filter", run: () => search.current?.focus() },
+  ];
+  if (offset > 0) {
+    commands.push({ key: "[", label: "Newer", run: () => setOffset(Math.max(0, offset - pageSize)) });
+  }
+  if (offset + pageSize < total) {
+    commands.push({ key: "]", label: "Older", run: () => setOffset(offset + pageSize) });
+  }
+  if (filtered) {
+    commands.push({
+      key: "Escape",
+      label: "Show all",
+      run: () => navigate(query === "all=1" ? "transactions" : "transactions?all=1"),
+    });
+  }
+  useCommands("page", commands);
+
+  const categoryChoices = (categories.data ?? []).map((category) => ({
+    value: String(category.id),
+    label: category.kind === "income" ? `${category.name} (income)` : category.name,
+  }));
+  const accountChoices = (accounts.data ?? []).map((account) => ({
+    value: String(account.id),
+    label: account.name,
+  }));
+
   return (
     <>
-      <PageHeader title="Transactions" />
-      <div className="filters card" role="search" aria-label="Filter transactions">
-        <label>
-          <span className="field-label">From</span>
-          <input
-            type="date"
-            value={values.from}
-            onChange={(event) => change("from", event.target.value)}
-          />
-        </label>
-        <label>
-          <span className="field-label">To</span>
-          <input
-            type="date"
-            value={values.to}
-            onChange={(event) => change("to", event.target.value)}
-          />
-        </label>
-        <label>
-          <span className="field-label">Account</span>
-          <select
-            value={values.accountId}
-            onChange={(event) => change("accountId", event.target.value)}
-          >
-            <option value="">All</option>
-            {accounts.data?.map((account) => (
-              <option key={account.id} value={account.id}>
-                {account.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span className="field-label">Category</span>
-          <select
-            value={values.categoryId}
-            onChange={(event) => change("categoryId", event.target.value)}
-          >
-            <option value="">All</option>
-            {(["expense", "income"] as const).map((kind) => (
-              <optgroup key={kind} label={kind === "expense" ? "Spending" : "Income"}>
-                {categories.data
-                  ?.filter((category) => category.kind === kind)
-                  .map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span className="field-label">Type</span>
-          <select value={values.kind} onChange={(event) => change("kind", event.target.value)}>
-            <option value="">All</option>
-            <option value="expense">Expense</option>
-            <option value="income">Income</option>
-            <option value="transfer">Transfer</option>
-            <option value="investment">Investment</option>
-            <option value="loan">Loan</option>
-            <option value="adjustment">Adjustment</option>
-          </select>
-        </label>
-        <label>
+      <div
+        className="filters"
+        role="search"
+        aria-label="Filter transactions"
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== "Escape") return;
+          event.preventDefault();
+          leaveFilters();
+        }}
+      >
+        <label className="field">
           <span className="field-label">Search</span>
           <input
-            type="search"
+            ref={search}
+            type="text"
+            autoComplete="off"
             placeholder="Note or category"
             value={values.text}
             onChange={(event) => change("text", event.target.value)}
           />
         </label>
+        <DateField
+          label="From"
+          hint=""
+          value={values.from}
+          required={false}
+          future
+          onChange={(from) => change("from", from)}
+        />
+        <DateField
+          label="To"
+          hint=""
+          value={values.to}
+          required={false}
+          future
+          onChange={(to) => change("to", to)}
+        />
+        <SelectField
+          label="Account"
+          value={values.accountId}
+          choices={[everything, ...accountChoices]}
+          onChange={(accountId) => change("accountId", accountId)}
+        />
+        <SelectField
+          label="Category"
+          value={values.categoryId}
+          choices={[everything, ...categoryChoices]}
+          onChange={(categoryId) => change("categoryId", categoryId)}
+        />
+        <SelectField
+          label="Type"
+          value={values.kind}
+          choices={kinds}
+          onChange={(kind) => change("kind", kind)}
+        />
       </div>
-      <section className="card">
-        <Loaded from={page}>
-          {(data) =>
-            data.items.length === 0 ? (
-              <Empty>{filtered ? "Nothing matches these filters." : "Nothing recorded yet."}</Empty>
-            ) : (
-              <TransactionTable transactions={data.items} />
-            )
-          }
-        </Loaded>
-        {total > pageSize && (
-          <div className="pager">
-            <button
-              type="button"
-              className="button"
-              disabled={offset === 0}
-              onClick={() => setOffset(Math.max(0, offset - pageSize))}
-            >
-              Newer
-            </button>
-            <span className="muted">
-              {offset + 1} to {Math.min(offset + pageSize, total)} of {total}
-            </span>
-            <button
-              type="button"
-              className="button"
-              disabled={offset + pageSize >= total}
-              onClick={() => setOffset(offset + pageSize)}
-            >
-              Older
-            </button>
-          </div>
+      <Loaded from={page}>
+        {(data) => (
+          <TransactionList
+            key={offset}
+            title={filtered ? "Transactions that match" : "All transactions"}
+            transactions={data.items}
+            empty={
+              filtered
+                ? "Nothing matches. Press Esc to show everything."
+                : "Nothing recorded yet. Press N to add a transaction."
+            }
+            foot={total > 0 && `${offset + 1} to ${last} of ${total}`}
+          />
         )}
-      </section>
+      </Loaded>
     </>
   );
 }

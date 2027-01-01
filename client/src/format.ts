@@ -1,7 +1,11 @@
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
+const amounts = new Intl.NumberFormat("en-IN", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 const numbers = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 6 });
 const dates = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
+  day: "2-digit",
   month: "short",
   year: "numeric",
   timeZone: "UTC",
@@ -11,17 +15,16 @@ export function formatMoney(paise: number): string {
   return rupees.format(paise / 100);
 }
 
-export function formatSignedMoney(paise: number): string {
-  const sign = paise > 0 ? "+" : paise < 0 ? "−" : "";
-  return sign + formatMoney(Math.abs(paise));
+export function formatAmount(paise: number): string {
+  return (paise < 0 ? "−" : "") + amounts.format(Math.abs(paise) / 100);
+}
+
+export function formatSignedAmount(paise: number): string {
+  return (paise > 0 ? "+" : "") + formatAmount(paise);
 }
 
 export function formatNumber(value: string | number): string {
   return numbers.format(Number(value));
-}
-
-export function formatPrice(value: string): string {
-  return `₹${formatNumber(value)}`;
 }
 
 export function formatDate(date: string): string {
@@ -33,6 +36,29 @@ export function today(): string {
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
   return `${now.getFullYear()}-${month}-${day}`;
+}
+
+export function dateToText(date: string): string {
+  return date.split("-").reverse().join("/");
+}
+
+export function readDate(text: string, reference = today()): string {
+  const match = /^(\d{1,2})(?:[/.\-\s](\d{1,2})(?:[/.\-\s](\d{4}|\d{2}))?)?$/.exec(text.trim());
+  if (!match) return "";
+  const [thisYear = "", thisMonth = ""] = reference.split("-");
+  const day = (match[1] ?? "").padStart(2, "0");
+  const month = (match[2] ?? thisMonth).padStart(2, "0");
+  const year = (match[3] ?? thisYear).padStart(4, "20");
+  const date = `${year}-${month}-${day}`;
+  const parsed = new Date(`${date}T00:00:00Z`);
+  const exists = !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(date);
+  return exists ? date : "";
+}
+
+export function shiftDate(date: string, days: number): string {
+  const shifted = new Date(`${date}T00:00:00Z`);
+  shifted.setUTCDate(shifted.getUTCDate() + days);
+  return shifted.toISOString().slice(0, 10);
 }
 
 export function moneyToText(paise: number): string {

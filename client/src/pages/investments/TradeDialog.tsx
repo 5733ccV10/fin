@@ -4,10 +4,10 @@ import {
   AccountField,
   accountIdOf,
   DateField,
-  InstrumentField,
   noAccount,
   NumberField,
   Segments,
+  SuggestField,
   TextField,
   type Choice,
 } from "../../components/Fields";
@@ -76,12 +76,6 @@ export function TradeDialog({
       title={`${trade ? "Edit" : "Add"} ${isFund ? "mutual fund" : "stock"} trade`}
       onClose={onClose}
       onSubmit={save}
-      onDelete={trade && (() => api.remove(`/trades/${trade.id}`))}
-      deleteQuestion={
-        trade?.fromSip
-          ? "Delete this trade? Its SIP instalment will be waiting to be recorded again."
-          : "Delete this trade? Holdings and the account balance will change."
-      }
     >
       <Segments
         label="Side"
@@ -90,23 +84,21 @@ export function TradeDialog({
         onChange={(side) => set("side", side)}
       />
       {trade ? (
-        <p>
-          <strong>{trade.name}</strong>
-        </p>
+        <p className="hint">{trade.name}</p>
       ) : (
-        <InstrumentField
+        <SuggestField
           label={isFund ? "Fund" : "Stock"}
           hint="Pick one you've used before, or type a new name."
           value={values.name}
-          kind={kind}
-          instruments={instruments.data ?? []}
+          suggestions={(instruments.data ?? [])
+            .filter((instrument) => instrument.kind === kind)
+            .map((instrument) => instrument.name)}
           onChange={(name) => set("name", name)}
         />
       )}
-      <DateField label="Date" value={values.date} onChange={(date) => set("date", date)} />
       {isFund && (
         <NumberField
-          label={values.side === "buy" ? "Amount paid (₹)" : "Amount received (₹)"}
+          label={values.side === "buy" ? "Amount paid (₹)" : "Received (₹)"}
           value={values.amount}
           onChange={(amount) => set("amount", amount)}
         />
@@ -124,7 +116,8 @@ export function TradeDialog({
       />
       {!isFund && (
         <NumberField
-          label="Brokerage, taxes and charges (₹)"
+          label="Charges (₹)"
+          hint="Brokerage and taxes. Leave empty if there were none."
           value={values.charges}
           required={false}
           placeholder="0.00"
@@ -133,12 +126,13 @@ export function TradeDialog({
       )}
       <AccountField
         label={values.side === "buy" ? "Paid from" : "Received in"}
-        hint="If the account's opening balance already accounts for this, choose the last option."
+        hint="If the opening balance already accounts for this, choose the last option."
         value={values.accountId}
         accounts={accounts.data ?? []}
         allowNone="Don't change any balance"
         onChange={(accountId) => set("accountId", accountId)}
       />
+      <DateField label="Date" value={values.date} onChange={(date) => set("date", date)} />
       <TextField label="Note" value={values.note} onChange={(note) => set("note", note)} />
     </FormDialog>
   );

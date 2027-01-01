@@ -1,11 +1,11 @@
-import { useState } from "react";
 import { api, messageOf } from "../../api";
-import { FormDialog } from "../../components/Dialog";
-import { actionsHeading, Empty, Loaded, Section, Table, Tag } from "../../components/Display";
-import { AccountField, DateField, InstrumentField, NumberField } from "../../components/Fields";
+import { confirmDelete, FormDialog, showDialog } from "../../components/Dialog";
+import { Loaded, Tag } from "../../components/Display";
+import { AccountField, DateField, NumberField, SuggestField } from "../../components/Fields";
+import { List, type Column, type RowAction } from "../../components/List";
 import {
+  formatAmount,
   formatDate,
-  formatMoney,
   moneyToText,
   parseDecimal,
   parseMoney,
@@ -13,25 +13,9 @@ import {
   today,
 } from "../../format";
 import { refresh, useApi, useForm } from "../../hooks";
+import { useCommands } from "../../keyboard";
+import { say } from "../../store";
 import type { Account, Instalment, Instrument, Sip } from "../../types";
-
-const instalmentHeadings = [
-  { label: "Due" },
-  { label: "Fund" },
-  { label: "Account" },
-  { label: "Amount", numeric: true },
-  actionsHeading,
-];
-
-const sipHeadings = [
-  { label: "Fund" },
-  { label: "Amount", numeric: true },
-  { label: "Day", numeric: true },
-  { label: "Account" },
-  { label: "Started" },
-  { label: "Ends" },
-  actionsHeading,
-];
 
 function SipDialog({ sip, onClose }: { sip?: Sip; onClose: () => void }) {
   const accounts = useApi<Account[]>("/accounts");
@@ -58,19 +42,14 @@ function SipDialog({ sip, onClose }: { sip?: Sip; onClose: () => void }) {
   };
 
   return (
-    <FormDialog
-      title={sip ? "Edit SIP" : "Add SIP"}
-      onClose={onClose}
-      onSubmit={save}
-      onDelete={sip && (() => api.remove(`/sips/${sip.id}`))}
-      deleteQuestion="Delete this SIP? Instalments you've recorded stay in your holdings. To stop it but keep it listed, set an end date instead."
-    >
-      <InstrumentField
+    <FormDialog title={sip ? "Edit SIP" : "Add SIP"} onClose={onClose} onSubmit={save}>
+      <SuggestField
         label="Fund"
         hint="Pick one you've used before, or type a new name."
         value={values.name}
-        kind="mutual_fund"
-        instruments={instruments.data ?? []}
+        suggestions={(instruments.data ?? [])
+          .filter((instrument) => instrument.kind === "mutual_fund")
+          .map((instrument) => instrument.name)}
         onChange={(name) => set("name", name)}
       />
       <NumberField
@@ -84,6 +63,12 @@ function SipDialog({ sip, onClose }: { sip?: Sip; onClose: () => void }) {
         value={values.day}
         onChange={(day) => set("day", day)}
       />
+      <AccountField
+        label="Paid from"
+        value={values.accountId}
+        accounts={accounts.data ?? []}
+        onChange={(accountId) => set("accountId", accountId)}
+      />
       <DateField
         label="Track from"
         hint="Instalments due from this date are listed for you to record. Add older ones as a fund trade."
@@ -92,17 +77,12 @@ function SipDialog({ sip, onClose }: { sip?: Sip; onClose: () => void }) {
         onChange={(startDate) => set("startDate", startDate)}
       />
       <DateField
-        label="End date (optional)"
+        label="End date"
+        hint="Leave empty if it has no end."
         value={values.endDate}
         required={false}
         future
         onChange={(endDate) => set("endDate", endDate)}
-      />
-      <AccountField
-        label="Paid from"
-        value={values.accountId}
-        accounts={accounts.data ?? []}
-        onChange={(accountId) => set("accountId", accountId)}
       />
     </FormDialog>
   );
@@ -145,115 +125,117 @@ function RecordDialog({ instalment, onClose }: { instalment: Instalment; onClose
   );
 }
 
+async function setSkipped(instalment: Instalment, skipped: boolean) {
+  try {
+    await api.put(`/instalments/${instalment.id}/skipped`, { skipped });
+  } catch (problem) {
+    say(messageOf(problem));
+    return;
+  }
+  say(skipped ? "Instalment skipped." : "Instalment waiting to be recorded again.");
+  refresh();
+}
+
+const instalmentColumns: Column<Instalment>[] = [
+  { label: "Due", cell: (instalment) => formatDate(instalment.dueDate) },
+  {
+    label: "Fund",
+    cell: (instalment) => (
+      <>
+        {instalment.name} {instalment.skipped && <Tag>Skipped</Tag>}
+      </>
+    ),
+  },
+  { label: "Account", cell: (instalment) => instalment.accountName },
+  { label: "Amount", end: true, cell: (instalment) => formatAmount(instalment.amount) },
+];
+
+const instalmentActions: RowAction<Instalment>[] = [
+  {
+    key: "Enter",
+    label: "Record",
+    when: (instalment) => !instalment.skipped,
+    run: (instalment) =>
+      showDialog((close) => <RecordDialog instalment={instalment} onClose={close} />),
+  },
+  {
+    key: "s",
+    label: (instalment) => (instalment.skipped ? "Undo skip" : "Skip"),
+    run: (instalment) => void setSkipped(instalment, !instalment.skipped),
+  },
+];
+
+const sipColumns: Column<Sip>[] = [
+  {
+    label: "Fund",
+    cell: (sip) => (
+      <>
+        {sip.name} {sip.endDate && sip.endDate < today() && <Tag>Ended</Tag>}
+      </>
+    ),
+  },
+  { label: "Amount", end: true, cell: (sip) => formatAmount(sip.amount) },
+  { label: "Day", end: true, cell: (sip) => sip.day },
+  { label: "Account", cell: (sip) => sip.accountName },
+  { label: "Started", cell: (sip) => formatDate(sip.startDate) },
+  { label: "Ends", cell: (sip) => (sip.endDate ? formatDate(sip.endDate) : "–") },
+];
+
+const sipActions: RowAction<Sip>[] = [
+  {
+    key: "Enter",
+    label: "Edit",
+    run: (sip) => showDialog((close) => <SipDialog sip={sip} onClose={close} />),
+  },
+  {
+    key: "Delete",
+    label: "Delete",
+    run: (sip) =>
+      confirmDelete(
+        "Delete SIP",
+        `Delete the ${sip.name} SIP? Instalments you've recorded stay in your holdings. To stop it but keep it listed, set an end date instead.`,
+        `/sips/${sip.id}`,
+      ),
+  },
+];
+
 export function SipsTab() {
   const sips = useApi<Sip[]>("/sips");
   const instalments = useApi<Instalment[]>("/instalments");
-  const [editing, setEditing] = useState<Sip | "new">();
-  const [recording, setRecording] = useState<Instalment>();
-  const [error, setError] = useState("");
-
-  const setSkipped = async (instalment: Instalment, skipped: boolean) => {
-    setError("");
-    try {
-      await api.put(`/instalments/${instalment.id}/skipped`, { skipped });
-      refresh();
-    } catch (problem) {
-      setError(messageOf(problem));
-    }
-  };
+  useCommands("page", [
+    {
+      key: "a",
+      label: "Add SIP",
+      run: () => showDialog((close) => <SipDialog onClose={close} />),
+    },
+  ]);
 
   return (
-    <>
-      <Section title="Instalments to record">
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <Loaded from={instalments}>
-          {(data) =>
-            data.length === 0 ? (
-              <Empty>Nothing to record.</Empty>
-            ) : (
-              <Table headings={instalmentHeadings}>
-                {data.map((instalment) => (
-                  <tr key={instalment.id}>
-                    <td className="nowrap">{formatDate(instalment.dueDate)}</td>
-                    <td>
-                      {instalment.name} {instalment.skipped && <Tag>Skipped</Tag>}
-                    </td>
-                    <td>{instalment.accountName}</td>
-                    <td className="number">{formatMoney(instalment.amount)}</td>
-                    <td className="row-actions">
-                      {!instalment.skipped && (
-                        <button
-                          type="button"
-                          className="link"
-                          onClick={() => setRecording(instalment)}
-                        >
-                          Record
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="link"
-                        onClick={() => void setSkipped(instalment, !instalment.skipped)}
-                      >
-                        {instalment.skipped ? "Undo skip" : "Skip"}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </Table>
-            )
-          }
-        </Loaded>
-      </Section>
-      <Section
-        title="SIPs"
-        action={
-          <button type="button" className="button" onClick={() => setEditing("new")}>
-            Add SIP
-          </button>
-        }
-      >
+    <Loaded from={instalments}>
+      {(due) => (
         <Loaded from={sips}>
-          {(data) =>
-            data.length === 0 ? (
-              <Empty>No SIPs yet.</Empty>
-            ) : (
-              <Table headings={sipHeadings}>
-                {data.map((sip) => (
-                  <tr key={sip.id}>
-                    <td>
-                      {sip.name} {sip.endDate && sip.endDate < today() && <Tag>Ended</Tag>}
-                    </td>
-                    <td className="number">{formatMoney(sip.amount)}</td>
-                    <td className="number">{sip.day}</td>
-                    <td>{sip.accountName}</td>
-                    <td className="nowrap">{formatDate(sip.startDate)}</td>
-                    <td className="nowrap">{sip.endDate ? formatDate(sip.endDate) : "–"}</td>
-                    <td className="row-actions">
-                      <button type="button" className="link" onClick={() => setEditing(sip)}>
-                        Edit
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </Table>
-            )
-          }
+          {(running) => (
+            <>
+              <List
+                title="Instalments to record"
+                columns={instalmentColumns}
+                rows={due}
+                rowKey={(instalment) => instalment.id}
+                actions={instalmentActions}
+                empty="Nothing to record."
+              />
+              <List
+                title="SIPs"
+                columns={sipColumns}
+                rows={running}
+                rowKey={(sip) => sip.id}
+                actions={sipActions}
+                empty="No SIPs yet. Press A to add one."
+              />
+            </>
+          )}
         </Loaded>
-      </Section>
-      {editing && (
-        <SipDialog
-          sip={editing === "new" ? undefined : editing}
-          onClose={() => setEditing(undefined)}
-        />
       )}
-      {recording && (
-        <RecordDialog instalment={recording} onClose={() => setRecording(undefined)} />
-      )}
-    </>
+    </Loaded>
   );
 }
