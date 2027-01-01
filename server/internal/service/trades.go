@@ -12,7 +12,6 @@ import (
 type TradeInput struct {
 	Kind      string          `json:"kind"`
 	Name      string          `json:"name"`
-	Code      *string         `json:"code"`
 	Opening   bool            `json:"opening"`
 	Side      string          `json:"side"`
 	Date      model.Date      `json:"date"`
@@ -61,7 +60,7 @@ ORDER BY t.date DESC, t.id DESC`).Scan(&trades).Error
 
 func (s *Service) CreateTrade(in TradeInput) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		instrument, err := findOrCreateInstrument(tx, in.Kind, in.Name, in.Code)
+		instrument, err := findOrCreateInstrument(tx, in.Kind, in.Name)
 		if err != nil {
 			return err
 		}

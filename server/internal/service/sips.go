@@ -13,7 +13,6 @@ const instalmentUnrecorded = `NOT EXISTS (
 
 type SipInput struct {
 	Name      string      `json:"name"`
-	Code      *string     `json:"code"`
 	AccountID int64       `json:"accountId"`
 	Amount    int64       `json:"amount"`
 	Day       int         `json:"day"`
@@ -317,7 +316,7 @@ func fillSip(tx *gorm.DB, sip *model.Sip, in SipInput) error {
 	if err := usableAccount(tx, in.AccountID, in.StartDate); err != nil {
 		return err
 	}
-	instrument, err := findOrCreateInstrument(tx, model.InstrumentMutualFund, in.Name, in.Code)
+	instrument, err := findOrCreateInstrument(tx, model.InstrumentMutualFund, in.Name)
 	if err != nil {
 		return err
 	}

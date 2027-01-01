@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -28,9 +27,8 @@ const (
 var forUpdate = clause.Locking{Strength: "UPDATE"}
 
 type Service struct {
-	db            *gorm.DB
-	now           func() time.Time
-	priceProblems sync.Map
+	db  *gorm.DB
+	now func() time.Time
 }
 
 func New(db *gorm.DB) *Service {

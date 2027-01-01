@@ -8,6 +8,7 @@ import {
   Segments,
   SourceField,
   sourceOf,
+  SuggestField,
   TextField,
   walletsOf,
   type Choice,
@@ -20,8 +21,7 @@ import {
   today,
 } from "../../format";
 import { useApi, useForm } from "../../hooks";
-import type { Account, InstrumentKind, Trade, TradeSide, Wallet } from "../../types";
-import { InstrumentFields, readListing } from "./InstrumentFields";
+import type { Account, Instrument, InstrumentKind, Trade, TradeSide, Wallet } from "../../types";
 
 type Entry = TradeSide | "held";
 
@@ -48,9 +48,9 @@ export function TradeDialog({
 }) {
   const accounts = useApi<Account[]>("/accounts");
   const wallets = useApi<Wallet[]>("/wallets");
+  const instruments = useApi<Instrument[]>("/instruments");
   const { values, set } = useForm({
     name: trade?.name ?? "",
-    code: "",
     entry: entryOf(trade),
     date: trade?.date ?? today(),
     quantity: trade?.quantity ?? "",
@@ -74,7 +74,6 @@ export function TradeDialog({
     const body = {
       kind,
       name: values.name,
-      code: readListing(values.code),
       opening: held,
       side: held ? "buy" : values.entry,
       date: values.date,
@@ -104,12 +103,14 @@ export function TradeDialog({
       {trade ? (
         <p className="hint">{trade.name}</p>
       ) : (
-        <InstrumentFields
-          kind={kind}
-          name={values.name}
-          code={values.code}
-          onName={(name) => set("name", name)}
-          onCode={(code) => set("code", code)}
+        <SuggestField
+          label={isFund ? "Fund" : "Stock"}
+          hint="Pick one you've used before, or type a new name."
+          value={values.name}
+          suggestions={(instruments.data ?? [])
+            .filter((instrument) => instrument.kind === kind)
+            .map((instrument) => instrument.name)}
+          onChange={(name) => set("name", name)}
         />
       )}
       {isFund && (
