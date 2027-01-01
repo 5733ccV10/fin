@@ -74,10 +74,7 @@ func NewRouter(app *service.Service, environment string) http.Handler {
 
 	api.GET("/instruments", load(app.Instruments))
 	api.PUT("/instruments/:id", update(app.RenameInstrument))
-	api.PUT("/instruments/:id/listing", update(app.MatchInstrument))
 	api.POST("/instruments/:id/prices", update(app.SetPrice))
-	api.GET("/listings", listListings(app))
-	api.GET("/price-sources", load(app.PriceSources))
 	api.GET("/holdings", load(app.Holdings))
 
 	api.GET("/trades", load(app.Trades))

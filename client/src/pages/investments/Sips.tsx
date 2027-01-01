@@ -1,7 +1,13 @@
 import { api, messageOf } from "../../api";
 import { confirmDelete, FormDialog, showDialog } from "../../components/Dialog";
 import { Loaded, Tag } from "../../components/Display";
-import { AccountField, DateField, NumberField, SelectField } from "../../components/Fields";
+import {
+  AccountField,
+  DateField,
+  NumberField,
+  SelectField,
+  SuggestField,
+} from "../../components/Fields";
 import { List, type Column, type RowAction } from "../../components/List";
 import {
   formatAmount,
@@ -19,14 +25,13 @@ import {
 import { refresh, useApi, useForm } from "../../hooks";
 import { useCommands } from "../../keyboard";
 import { say } from "../../store";
-import type { Account, Instalment, Sip } from "../../types";
-import { InstrumentFields, readListing } from "./InstrumentFields";
+import type { Account, Instalment, Instrument, Sip } from "../../types";
 
 function SipDialog({ sip, onClose }: { sip?: Sip; onClose: () => void }) {
   const accounts = useApi<Account[]>("/accounts");
+  const instruments = useApi<Instrument[]>("/instruments");
   const { values, set } = useForm({
     name: sip?.name ?? "",
-    code: "",
     amount: sip ? moneyToText(sip.amount) : "",
     day: sip ? String(sip.day) : "",
     startDate: sip?.startDate ?? today(),
@@ -39,7 +44,6 @@ function SipDialog({ sip, onClose }: { sip?: Sip; onClose: () => void }) {
   const save = async () => {
     const body = {
       name: values.name,
-      code: readListing(values.code),
       amount: parseMoney(values.amount, "The amount"),
       day: parseWhole(values.day, "The day"),
       startDate: values.startDate,
@@ -59,12 +63,14 @@ function SipDialog({ sip, onClose }: { sip?: Sip; onClose: () => void }) {
 
   return (
     <FormDialog title={sip ? "Edit SIP" : "Add SIP"} onClose={onClose} onSubmit={save}>
-      <InstrumentFields
-        kind="mutual_fund"
-        name={values.name}
-        code={values.code}
-        onName={(name) => set("name", name)}
-        onCode={(code) => set("code", code)}
+      <SuggestField
+        label="Fund"
+        hint="Pick one you've used before, or type a new name."
+        value={values.name}
+        suggestions={(instruments.data ?? [])
+          .filter((instrument) => instrument.kind === "mutual_fund")
+          .map((instrument) => instrument.name)}
+        onChange={(name) => set("name", name)}
       />
       <NumberField
         label={sip && sip.changes.length > 0 ? "Amount at the start (₹)" : "Monthly amount (₹)"}
