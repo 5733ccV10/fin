@@ -33,6 +33,34 @@ func usablePlace(tx *gorm.DB, at place, date model.Date) error {
 	}
 }
 
+func checkTradingPlace(tx *gorm.DB, at place) error {
+	if at.WalletID == nil {
+		return nil
+	}
+	wallet, err := find[model.Wallet](tx, *at.WalletID, "wallet")
+	if err != nil {
+		return err
+	}
+	if wallet.Kind != model.WalletBroker {
+		return invalid("%s holds cash. Trade from a bank account or a broker wallet.", wallet.Name)
+	}
+	return nil
+}
+
+func checkNotBroker(tx *gorm.DB, at place) error {
+	if at.WalletID == nil {
+		return nil
+	}
+	wallet, err := find[model.Wallet](tx, *at.WalletID, "wallet")
+	if err != nil {
+		return err
+	}
+	if wallet.Kind == model.WalletBroker {
+		return invalid("%s is with your broker. Transfer the money to a bank account first.", wallet.Name)
+	}
+	return nil
+}
+
 func (s *Service) adjustBalance(tx *gorm.DB, at place, difference int64) error {
 	if difference == 0 {
 		return nil

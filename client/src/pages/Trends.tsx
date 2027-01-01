@@ -31,7 +31,7 @@ const rateSeries: Series[] = [{ id: "rate", label: "Savings rate", color: "var(-
 
 const mixSeries: Series[] = [
   { id: "accounts", label: "Bank accounts", color: "var(--series-1)" },
-  { id: "wallets", label: "Cash", color: "var(--series-2)" },
+  { id: "wallets", label: "Wallets", color: "var(--series-2)" },
   { id: "stocks", label: "Stocks", color: "var(--series-3)" },
   { id: "mutualFunds", label: "Mutual funds", color: "var(--series-4)" },
   { id: "options", label: "Options", color: "var(--series-5)" },
@@ -51,7 +51,7 @@ const columns: Record<TrendView, Column<DescribedMonth>[]> = {
   worth: [
     monthColumn,
     { label: "Bank accounts", end: true, cell: (row) => formatAmount(row.accounts) },
-    { label: "Cash", end: true, cell: (row) => formatAmount(row.wallets) },
+    { label: "Wallets", end: true, cell: (row) => formatAmount(row.wallets) },
     {
       label: "Invested",
       end: true,

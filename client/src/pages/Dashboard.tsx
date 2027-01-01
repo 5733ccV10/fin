@@ -1,16 +1,51 @@
 import { Loaded, Panel, Tag } from "../components/Display";
+import { walletsOf } from "../components/Fields";
 import { List } from "../components/List";
 import { TransactionList } from "../components/TransactionList";
 import { formatAmount, formatDate, formatMoney, today } from "../format";
 import { navigate, useApi } from "../hooks";
-import type { Borrower, Card, DashboardData } from "../types";
+import type { Borrower, Card, DashboardData, Wallet } from "../types";
 import { billStatuses, billsToPay, payBill } from "./Cards";
 
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
+function WalletList({
+  title,
+  amount,
+  wallets,
+  empty,
+}: {
+  title: string;
+  amount: string;
+  wallets: Wallet[];
+  empty: string;
+}) {
+  return (
+    <List
+      title={title}
+      columns={[
+        { label: "Wallet", cell: (wallet) => wallet.name },
+        { label: amount, end: true, cell: (wallet) => formatAmount(wallet.balance) },
+      ]}
+      rows={wallets}
+      rowKey={(wallet) => wallet.id}
+      actions={[
+        {
+          key: "Enter",
+          label: "Transactions",
+          run: (wallet) => navigate(`transactions?walletId=${wallet.id}`),
+        },
+      ]}
+      empty={empty}
+    />
+  );
+}
+
 function Summary({ data }: { data: DashboardData }) {
+  const brokers = walletsOf("broker", data.wallets);
+  const atBrokers = brokers.reduce((sum, wallet) => sum + wallet.balance, 0);
   return (
     <Panel title="Where things stand">
       <dl className="facts">
@@ -20,8 +55,14 @@ function Summary({ data }: { data: DashboardData }) {
         </div>
         <div>
           <dt>Cash in wallet</dt>
-          <dd>{formatAmount(data.walletsTotal)}</dd>
+          <dd>{formatAmount(data.walletsTotal - atBrokers)}</dd>
         </div>
+        {brokers.length > 0 && (
+          <div>
+            <dt>Funds with brokers</dt>
+            <dd>{formatAmount(atBrokers)}</dd>
+          </div>
+        )}
         <div>
           <dt>Invested</dt>
           <dd>{formatAmount(data.investmentsTotal)}</dd>
@@ -191,23 +232,20 @@ export function DashboardPage() {
               ]}
               empty="Press 3 to add your first bank account."
             />
-            <List
+            <WalletList
               title="Wallet"
-              columns={[
-                { label: "Wallet", cell: (wallet) => wallet.name },
-                { label: "Cash", end: true, cell: (wallet) => formatAmount(wallet.balance) },
-              ]}
-              rows={data.wallets}
-              rowKey={(wallet) => wallet.id}
-              actions={[
-                {
-                  key: "Enter",
-                  label: "Transactions",
-                  run: (wallet) => navigate(`transactions?walletId=${wallet.id}`),
-                },
-              ]}
+              amount="Cash"
+              wallets={walletsOf("cash", data.wallets)}
               empty="Press 3, then Alt+2, to add the cash you have."
             />
+            {walletsOf("broker", data.wallets).length > 0 && (
+              <WalletList
+                title="Broker wallets"
+                amount="Funds"
+                wallets={walletsOf("broker", data.wallets)}
+                empty=""
+              />
+            )}
             <CardBills cards={cards.data ?? []} error={cards.error} />
             <List
               title="Who owes you"

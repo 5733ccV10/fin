@@ -16,6 +16,9 @@ const (
 	KindLoan        = "loan"
 	KindCardPayment = "card_payment"
 
+	WalletCash   = "cash"
+	WalletBroker = "broker"
+
 	LoanLent   = "lent"
 	LoanRepaid = "repaid"
 
@@ -79,6 +82,7 @@ type Account struct {
 
 type Wallet struct {
 	ID             int64     `json:"id"`
+	Kind           string    `json:"kind"`
 	Name           string    `json:"name"`
 	OpeningBalance int64     `json:"openingBalance"`
 	OpeningDate    Date      `json:"openingDate"`
@@ -211,6 +215,7 @@ type Trade struct {
 	Charges       int64           `json:"charges"`
 	Amount        int64           `json:"amount"`
 	AccountID     *int64          `json:"accountId"`
+	WalletID      *int64          `json:"walletId"`
 	TransactionID *int64          `json:"-"`
 	Note          string          `json:"note"`
 	CreatedAt     time.Time       `json:"-"`
@@ -271,6 +276,7 @@ type OptionPosition struct {
 	ClosePremium       *decimal.Decimal `json:"closePremium"`
 	CloseCharges       int64            `json:"closeCharges"`
 	AccountID          *int64           `json:"accountId"`
+	WalletID           *int64           `json:"walletId"`
 	OpenTransactionID  *int64           `json:"-"`
 	CloseTransactionID *int64           `json:"-"`
 	Note               string           `json:"note"`

@@ -10,6 +10,7 @@ import {
   SourceField,
   sourceOf,
   TextField,
+  walletsOf,
   type Choice,
 } from "../components/Fields";
 import { formatDate, formatMoney, moneyToText, parseMoney, today } from "../format";
@@ -197,7 +198,7 @@ export function TransactionDialog({
         label={sourceLabels[values.kind]}
         value={source}
         accounts={accounts.data}
-        wallets={wallets.data}
+        wallets={isPayment ? walletsOf("cash", wallets.data) : wallets.data}
         cards={isExpense ? cards.data : []}
         onChange={(chosen) => set("source", chosen)}
       />
