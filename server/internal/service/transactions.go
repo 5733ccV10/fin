@@ -124,7 +124,7 @@ func (s *Service) Transactions(filter TransactionFilter) (TransactionPage, error
 		query = query.Where("t.kind = ?", filter.Kind)
 	}
 	if text := strings.TrimSpace(filter.Text); text != "" {
-		pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(text) + "%"
+		pattern := "%" + escapeLike(text) + "%"
 		query = query.Where("(t.note ILIKE ? OR c.name ILIKE ?)", pattern, pattern)
 	}
 

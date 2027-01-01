@@ -1,59 +1,74 @@
 import { api, messageOf } from "../../api";
 import { confirmDelete, FormDialog, showDialog } from "../../components/Dialog";
 import { Loaded, Tag } from "../../components/Display";
-import { AccountField, DateField, NumberField, SuggestField } from "../../components/Fields";
+import { AccountField, DateField, NumberField, SelectField } from "../../components/Fields";
 import { List, type Column, type RowAction } from "../../components/List";
 import {
   formatAmount,
   formatDate,
+  formatMoney,
+  formatMonth,
   moneyToText,
   parseDecimal,
   parseMoney,
+  parseOptionalMoney,
   parseWhole,
+  shiftMonth,
   today,
 } from "../../format";
 import { refresh, useApi, useForm } from "../../hooks";
 import { useCommands } from "../../keyboard";
 import { say } from "../../store";
-import type { Account, Instalment, Instrument, Sip } from "../../types";
+import type { Account, Instalment, Sip } from "../../types";
+import { InstrumentFields, readListing } from "./InstrumentFields";
 
 function SipDialog({ sip, onClose }: { sip?: Sip; onClose: () => void }) {
   const accounts = useApi<Account[]>("/accounts");
-  const instruments = useApi<Instrument[]>("/instruments");
   const { values, set } = useForm({
     name: sip?.name ?? "",
+    code: "",
     amount: sip ? moneyToText(sip.amount) : "",
     day: sip ? String(sip.day) : "",
     startDate: sip?.startDate ?? today(),
     endDate: sip?.endDate ?? "",
     accountId: sip ? String(sip.accountId) : "",
+    heldUnits: "",
+    heldCost: "",
   });
 
   const save = async () => {
     const body = {
       name: values.name,
+      code: readListing(values.code),
       amount: parseMoney(values.amount, "The amount"),
       day: parseWhole(values.day, "The day"),
       startDate: values.startDate,
       endDate: values.endDate || null,
       accountId: Number(values.accountId),
     };
-    await (sip ? api.put(`/sips/${sip.id}`, body) : api.post("/sips", body));
+    if (sip) {
+      await api.put(`/sips/${sip.id}`, body);
+      return;
+    }
+    await api.post("/sips", {
+      ...body,
+      heldUnits: values.heldUnits.trim() === "" ? null : parseDecimal(values.heldUnits, "Units"),
+      heldCost: parseOptionalMoney(values.heldCost, "The amount invested"),
+    });
   };
 
   return (
     <FormDialog title={sip ? "Edit SIP" : "Add SIP"} onClose={onClose} onSubmit={save}>
-      <SuggestField
-        label="Fund"
-        hint="Pick one you've used before, or type a new name."
-        value={values.name}
-        suggestions={(instruments.data ?? [])
-          .filter((instrument) => instrument.kind === "mutual_fund")
-          .map((instrument) => instrument.name)}
-        onChange={(name) => set("name", name)}
+      <InstrumentFields
+        kind="mutual_fund"
+        name={values.name}
+        code={values.code}
+        onName={(name) => set("name", name)}
+        onCode={(code) => set("code", code)}
       />
       <NumberField
-        label="Monthly amount (₹)"
+        label={sip && sip.changes.length > 0 ? "Amount at the start (₹)" : "Monthly amount (₹)"}
+        hint={sip && "To change it from a later month, press C on the SIP instead."}
         value={values.amount}
         onChange={(amount) => set("amount", amount)}
       />
@@ -71,11 +86,29 @@ function SipDialog({ sip, onClose }: { sip?: Sip; onClose: () => void }) {
       />
       <DateField
         label="Track from"
-        hint="Instalments due from this date are listed for you to record. Add older ones as a fund trade."
+        hint="Instalments due from this date are listed for you to record."
         value={values.startDate}
         future
         onChange={(startDate) => set("startDate", startDate)}
       />
+      {!sip && (
+        <>
+          <NumberField
+            label="Units you hold"
+            hint="From before that date. Leave empty if none, or if they're already in Stocks and funds."
+            value={values.heldUnits}
+            required={false}
+            onChange={(heldUnits) => set("heldUnits", heldUnits)}
+          />
+          <NumberField
+            label="Amount invested (₹)"
+            hint="What those units cost you in total. No balance changes."
+            value={values.heldCost}
+            required={values.heldUnits.trim() !== ""}
+            onChange={(heldCost) => set("heldCost", heldCost)}
+          />
+        </>
+      )}
       <DateField
         label="End date"
         hint="Leave empty if it has no end."
@@ -86,6 +119,65 @@ function SipDialog({ sip, onClose }: { sip?: Sip; onClose: () => void }) {
       />
     </FormDialog>
   );
+}
+
+function changeMonths(sip: Sip): string[] {
+  const latest = sip.startDate > today() ? sip.startDate : today();
+  const end = sip.endDate ?? shiftMonth(latest, 24);
+  const months: string[] = [];
+  for (let month = shiftMonth(sip.startDate, 1); month <= end; month = shiftMonth(month, 1)) {
+    months.push(month);
+  }
+  return months;
+}
+
+function AmountDialog({ sip, onClose }: { sip: Sip; onClose: () => void }) {
+  const months = changeMonths(sip);
+  const next = shiftMonth(today(), 1);
+  const { values, set } = useForm({
+    month: months.find((month) => month >= next) ?? months[months.length - 1] ?? "",
+    amount: "",
+  });
+  return (
+    <FormDialog
+      title={`Change ${sip.name}`}
+      onClose={onClose}
+      onSubmit={() =>
+        api.put(`/sips/${sip.id}/amount`, {
+          month: values.month,
+          amount: parseMoney(values.amount, "The amount"),
+        })
+      }
+    >
+      <p className="hint">
+        {[
+          `${formatMoney(sip.amount)} at the start`,
+          ...sip.changes.map(
+            ({ month, amount }) => `${formatMoney(amount)} from ${formatMonth(month)}`,
+          ),
+        ].join(", ")}
+        .
+      </p>
+      <NumberField
+        label="New amount (₹)"
+        hint="To undo a change, pick its month and enter the amount from before it."
+        value={values.amount}
+        onChange={(amount) => set("amount", amount)}
+      />
+      <SelectField
+        label="From"
+        hint="Applies until the next change. Instalments you've recorded stay as they are."
+        value={values.month}
+        choices={months.map((month) => ({ value: month, label: formatMonth(month) }))}
+        onChange={(month) => set("month", month)}
+      />
+    </FormDialog>
+  );
+}
+
+function nextChange(sip: Sip): string {
+  const change = sip.changes.find(({ month }) => month > today());
+  return change ? `${formatAmount(change.amount)} from ${formatMonth(change.month)}` : "–";
 }
 
 function RecordDialog({ instalment, onClose }: { instalment: Instalment; onClose: () => void }) {
@@ -174,7 +266,8 @@ const sipColumns: Column<Sip>[] = [
       </>
     ),
   },
-  { label: "Amount", end: true, cell: (sip) => formatAmount(sip.amount) },
+  { label: "Amount", end: true, cell: (sip) => formatAmount(sip.currentAmount) },
+  { label: "Next change", cell: nextChange },
   { label: "Day", end: true, cell: (sip) => sip.day },
   { label: "Account", cell: (sip) => sip.accountName },
   { label: "Started", cell: (sip) => formatDate(sip.startDate) },
@@ -186,6 +279,12 @@ const sipActions: RowAction<Sip>[] = [
     key: "Enter",
     label: "Edit",
     run: (sip) => showDialog((close) => <SipDialog sip={sip} onClose={close} />),
+  },
+  {
+    key: "c",
+    label: "Change amount",
+    when: (sip) => changeMonths(sip).length > 0,
+    run: (sip) => showDialog((close) => <AmountDialog sip={sip} onClose={close} />),
   },
   {
     key: "Delete",

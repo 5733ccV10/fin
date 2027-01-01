@@ -12,6 +12,7 @@ import {
   parseWhole,
   readDate,
   shiftDate,
+  shiftMonth,
 } from "./format";
 
 describe("parseMoney", () => {
@@ -93,4 +94,10 @@ describe("readDate", () => {
 test("shiftDate crosses months and years", () => {
   expect(shiftDate("2026-12-31", 1)).toBe("2027-01-01");
   expect(shiftDate("2024-03-01", -1)).toBe("2024-02-29");
+});
+
+test("shiftMonth gives the first day of another month", () => {
+  expect(shiftMonth("2026-12-31", 1)).toBe("2027-01-01");
+  expect(shiftMonth("2027-01-15", -1)).toBe("2026-12-01");
+  expect(shiftMonth("2027-01-31", 1)).toBe("2027-02-01");
 });

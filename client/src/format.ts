@@ -102,6 +102,12 @@ export function shiftDate(date: string, days: number): string {
   return shifted.toISOString().slice(0, 10);
 }
 
+export function shiftMonth(date: string, months: number): string {
+  const shifted = new Date(`${date.slice(0, 7)}-01T00:00:00Z`);
+  shifted.setUTCMonth(shifted.getUTCMonth() + months);
+  return shifted.toISOString().slice(0, 10);
+}
+
 export function moneyToText(paise: number): string {
   const sign = paise < 0 ? "-" : "";
   const size = Math.abs(paise);

@@ -207,12 +207,30 @@ export type Instrument = {
   id: number;
   kind: InstrumentKind;
   name: string;
+  code: string | null;
+  listingName: string | null;
+};
+
+export type Listing = {
+  kind: InstrumentKind;
+  code: string;
+  name: string;
+  date: string;
+  price: string;
+};
+
+export type PriceSource = {
+  kind: InstrumentKind;
+  downloadedAt: string | null;
+  problem: string;
 };
 
 export type Holding = {
   instrumentId: number;
   kind: InstrumentKind;
   name: string;
+  code: string | null;
+  listingName: string | null;
   quantity: string;
   cost: number;
   price: string | null;
@@ -229,6 +247,7 @@ export type Trade = {
   instrumentId: number;
   kind: InstrumentKind;
   name: string;
+  opening: boolean;
   side: TradeSide;
   date: string;
   quantity: string;
@@ -244,6 +263,8 @@ export type Trade = {
   fromSip: boolean;
 };
 
+export type SipChange = { month: string; amount: number };
+
 export type Sip = {
   id: number;
   instrumentId: number;
@@ -251,6 +272,8 @@ export type Sip = {
   accountId: number;
   accountName: string;
   amount: number;
+  currentAmount: number;
+  changes: SipChange[];
   day: number;
   startDate: string;
   endDate: string | null;
