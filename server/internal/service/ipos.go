@@ -44,6 +44,7 @@ SELECT
 FROM ipos p
 JOIN accounts a ON a.id = p.account_id
 LEFT JOIN trades t ON t.id = p.trade_id
+WHERE p.deleted_at IS NULL
 ORDER BY p.status <> 'applied', p.applied_on DESC, p.id DESC`).Scan(&ipos).Error
 	return ipos, err
 }
@@ -68,15 +69,20 @@ func (s *Service) UpdateIpo(id int64, in IpoInput) error {
 }
 
 func (s *Service) DeleteIpo(id int64) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	return s.remove(func(tx *gorm.DB) (model.Deletion, error) {
 		ipo, err := find[model.Ipo](tx.Clauses(forUpdate), id, "IPO application")
 		if err != nil {
-			return err
+			return model.Deletion{}, err
 		}
 		if ipo.Status == model.IpoAllotted {
-			return conflict("Undo the allotment before deleting this application.")
+			return model.Deletion{}, conflict("Undo the allotment before deleting this application.")
 		}
-		return tx.Delete(&ipo).Error
+		return model.Deletion{
+			Kind:   model.DeletedIpo,
+			Label:  ipo.Name,
+			Date:   &ipo.AppliedOn,
+			Amount: &ipo.Amount,
+		}, tx.Delete(&ipo).Error
 	})
 }
 

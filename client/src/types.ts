@@ -74,6 +74,7 @@ export type Transaction = {
   toWalletId: number | null;
   categoryId: number | null;
   billId: number | null;
+  spreadMonths: number;
   note: string;
   accountName: string | null;
   walletName: string | null;
@@ -90,6 +91,29 @@ export type TransactionPage = {
   total: number;
 };
 
+export type DeletionKind =
+  | "account"
+  | "wallet"
+  | "card"
+  | "category"
+  | "transaction"
+  | "salary"
+  | "recurring"
+  | "loan"
+  | "trade"
+  | "sip"
+  | "ipo"
+  | "option";
+
+export type Deletion = {
+  id: number;
+  kind: DeletionKind;
+  label: string;
+  date: string | null;
+  amount: number | null;
+  deletedAt: string;
+};
+
 export type Salary = {
   id: number;
   effectiveFrom: string;
@@ -97,6 +121,55 @@ export type Salary = {
   payday: number;
   accountId: number;
   accountName: string;
+};
+
+export type RecurringBill = {
+  id: number;
+  name: string;
+  amount: number;
+  months: number;
+  spread: boolean;
+  startDate: string;
+  endDate: string | null;
+  automatic: boolean;
+  categoryId: number;
+  categoryName: string;
+  accountId: number | null;
+  walletId: number | null;
+  cardId: number | null;
+  accountName: string | null;
+  walletName: string | null;
+  cardName: string | null;
+  nextDue: string | null;
+};
+
+export type RecurringDue = {
+  id: number;
+  recurringId: number;
+  month: string;
+  dueDate: string;
+  skipped: boolean;
+  name: string;
+  categoryName: string;
+  amount: number;
+  accountId: number | null;
+  walletId: number | null;
+  cardId: number | null;
+};
+
+export type TrendMonth = {
+  month: string;
+  tracked: boolean;
+  accounts: number;
+  wallets: number;
+  stocks: number;
+  mutualFunds: number;
+  options: number;
+  loans: number;
+  cards: number;
+  netWorth: number;
+  income: number;
+  spending: number;
 };
 
 export type LoanKind = "lent" | "repaid";
@@ -246,10 +319,12 @@ export type DashboardData = {
   cardsTotal: number;
   income: number;
   spending: number;
+  spendingFromBefore: number;
   spendingByCategory: CategoryTotal[];
   accounts: Account[];
   wallets: Wallet[];
   recent: Transaction[];
+  pendingDues: number;
   pendingInstalments: number;
   openIpos: number;
   expiredOptions: number;

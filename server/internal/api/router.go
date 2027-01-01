@@ -21,6 +21,7 @@ func NewRouter(app *service.Service, environment string) http.Handler {
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "environment": environment})
 	})
 	api.GET("/dashboard", load(app.Dashboard))
+	api.GET("/trends", load(app.Trends))
 
 	api.GET("/accounts", load(app.Accounts))
 	api.POST("/accounts", create(app.CreateAccount))
@@ -49,6 +50,17 @@ func NewRouter(app *service.Service, environment string) http.Handler {
 	api.POST("/transactions", create(app.CreateTransaction))
 	api.PUT("/transactions/:id", update(app.UpdateTransaction))
 	api.DELETE("/transactions/:id", byID(app.DeleteTransaction))
+
+	api.GET("/deletions", load(app.Deletions))
+	api.POST("/deletions/:id/restore", byID(app.RestoreDeletion))
+
+	api.GET("/recurring", load(app.RecurringBills))
+	api.POST("/recurring", create(app.CreateRecurring))
+	api.PUT("/recurring/:id", update(app.UpdateRecurring))
+	api.DELETE("/recurring/:id", byID(app.DeleteRecurring))
+	api.GET("/dues", load(app.OpenDues))
+	api.POST("/dues/:id/record", update(app.RecordDue))
+	api.PUT("/dues/:id/skipped", update(app.SkipDue))
 
 	api.GET("/salaries", load(app.Salaries))
 	api.POST("/salaries", create(app.CreateSalary))

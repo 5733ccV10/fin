@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
 )
 
 const (
@@ -38,7 +39,33 @@ const (
 
 	OutcomeSquaredOff = "squared_off"
 	OutcomeExpired    = "expired"
+
+	DeletedAccount     = "account"
+	DeletedWallet      = "wallet"
+	DeletedCard        = "card"
+	DeletedCategory    = "category"
+	DeletedTransaction = "transaction"
+	DeletedSalary      = "salary"
+	DeletedRecurring   = "recurring"
+	DeletedLoan        = "loan"
+	DeletedTrade       = "trade"
+	DeletedSip         = "sip"
+	DeletedIpo         = "ipo"
+	DeletedOption      = "option"
 )
+
+type SoftDelete struct {
+	DeletedAt gorm.DeletedAt `json:"-"`
+}
+
+type Deletion struct {
+	ID        int64     `json:"id"`
+	Kind      string    `json:"kind"`
+	Label     string    `json:"label"`
+	Date      *Date     `json:"date"`
+	Amount    *int64    `json:"amount"`
+	DeletedAt time.Time `json:"deletedAt"`
+}
 
 type Account struct {
 	ID             int64     `json:"id"`
@@ -47,6 +74,7 @@ type Account struct {
 	OpeningDate    Date      `json:"openingDate"`
 	Archived       bool      `json:"archived"`
 	CreatedAt      time.Time `json:"-"`
+	SoftDelete
 }
 
 type Wallet struct {
@@ -55,6 +83,7 @@ type Wallet struct {
 	OpeningBalance int64     `json:"openingBalance"`
 	OpeningDate    Date      `json:"openingDate"`
 	CreatedAt      time.Time `json:"-"`
+	SoftDelete
 }
 
 type Category struct {
@@ -64,21 +93,24 @@ type Category struct {
 	Code      *string   `json:"code"`
 	Archived  bool      `json:"archived"`
 	CreatedAt time.Time `json:"-"`
+	SoftDelete
 }
 
 type Transaction struct {
-	ID          int64     `json:"id"`
-	Kind        string    `json:"kind"`
-	Date        Date      `json:"date"`
-	Amount      int64     `json:"amount"`
-	AccountID   *int64    `json:"accountId"`
-	WalletID    *int64    `json:"walletId"`
-	ToAccountID *int64    `json:"toAccountId"`
-	ToWalletID  *int64    `json:"toWalletId"`
-	CategoryID  *int64    `json:"categoryId"`
-	BillID      *int64    `json:"billId"`
-	Note        string    `json:"note"`
-	CreatedAt   time.Time `json:"-"`
+	ID           int64     `json:"id"`
+	Kind         string    `json:"kind"`
+	Date         Date      `json:"date"`
+	Amount       int64     `json:"amount"`
+	AccountID    *int64    `json:"accountId"`
+	WalletID     *int64    `json:"walletId"`
+	ToAccountID  *int64    `json:"toAccountId"`
+	ToWalletID   *int64    `json:"toWalletId"`
+	CategoryID   *int64    `json:"categoryId"`
+	BillID       *int64    `json:"billId"`
+	SpreadMonths int       `json:"spreadMonths" gorm:"default:1"`
+	Note         string    `json:"note"`
+	CreatedAt    time.Time `json:"-"`
+	SoftDelete
 }
 
 type Card struct {
@@ -89,6 +121,7 @@ type Card struct {
 	OpeningDate  Date      `json:"openingDate"`
 	Archived     bool      `json:"archived"`
 	CreatedAt    time.Time `json:"-"`
+	SoftDelete
 }
 
 type CardBill struct {
@@ -107,11 +140,38 @@ type Salary struct {
 	Payday        int       `json:"payday"`
 	AccountID     int64     `json:"accountId"`
 	CreatedAt     time.Time `json:"-"`
+	SoftDelete
 }
 
 type SalaryPosting struct {
 	Month         Date `gorm:"primaryKey"`
 	TransactionID *int64
+}
+
+type RecurringBill struct {
+	ID         int64     `json:"id"`
+	Name       string    `json:"name"`
+	Amount     int64     `json:"amount"`
+	Months     int       `json:"months"`
+	Spread     bool      `json:"spread"`
+	StartDate  Date      `json:"startDate"`
+	EndDate    *Date     `json:"endDate"`
+	Automatic  bool      `json:"automatic"`
+	CategoryID int64     `json:"categoryId"`
+	AccountID  *int64    `json:"accountId"`
+	WalletID   *int64    `json:"walletId"`
+	CardID     *int64    `json:"cardId"`
+	CreatedAt  time.Time `json:"-"`
+	SoftDelete
+}
+
+type RecurringDue struct {
+	ID            int64  `json:"id"`
+	RecurringID   int64  `json:"recurringId"`
+	Month         Date   `json:"month"`
+	DueDate       Date   `json:"dueDate"`
+	Skipped       bool   `json:"skipped"`
+	TransactionID *int64 `json:"-"`
 }
 
 type Borrower struct {
@@ -131,6 +191,7 @@ type LoanEntry struct {
 	TransactionID *int64    `json:"-"`
 	Note          string    `json:"note"`
 	CreatedAt     time.Time `json:"-"`
+	SoftDelete
 }
 
 type Instrument struct {
@@ -153,6 +214,7 @@ type Trade struct {
 	TransactionID *int64          `json:"-"`
 	Note          string          `json:"note"`
 	CreatedAt     time.Time       `json:"-"`
+	SoftDelete
 }
 
 type Sip struct {
@@ -164,6 +226,7 @@ type Sip struct {
 	StartDate    Date      `json:"startDate"`
 	EndDate      *Date     `json:"endDate"`
 	CreatedAt    time.Time `json:"-"`
+	SoftDelete
 }
 
 type SipInstalment struct {
@@ -188,6 +251,7 @@ type Ipo struct {
 	TradeID    *int64          `json:"-"`
 	Note       string          `json:"note"`
 	CreatedAt  time.Time       `json:"-"`
+	SoftDelete
 }
 
 type OptionPosition struct {
@@ -211,4 +275,5 @@ type OptionPosition struct {
 	CloseTransactionID *int64           `json:"-"`
 	Note               string           `json:"note"`
 	CreatedAt          time.Time        `json:"-"`
+	SoftDelete
 }

@@ -16,7 +16,7 @@ LEFT JOIN (
   SELECT account_id, sum(amount) AS total FROM account_entries GROUP BY account_id
 ) e ON e.account_id = a.id
 LEFT JOIN (
-  SELECT account_id, sum(amount) AS total FROM ipos WHERE status = 'applied' GROUP BY account_id
+  SELECT account_id, sum(amount) AS total FROM ipos WHERE status = 'applied' AND deleted_at IS NULL GROUP BY account_id
 ) i ON i.account_id = a.id`
 
 type AccountInput struct {
@@ -38,7 +38,7 @@ type AccountView struct {
 
 func (s *Service) Accounts() ([]AccountView, error) {
 	accounts := []AccountView{}
-	err := s.db.Raw(accountsQuery + " ORDER BY a.archived, lower(a.name)").Scan(&accounts).Error
+	err := s.db.Raw(accountsQuery + " WHERE a.deleted_at IS NULL ORDER BY a.archived, lower(a.name)").Scan(&accounts).Error
 	return accounts, err
 }
 
@@ -81,7 +81,17 @@ func (s *Service) UpdateAccount(id int64, in AccountInput) error {
 }
 
 func (s *Service) DeleteAccount(id int64) error {
-	return s.db.Delete(&model.Account{}, id).Error
+	return s.remove(func(tx *gorm.DB) (model.Deletion, error) {
+		account, err := find[model.Account](tx.Clauses(forUpdate), id, "account")
+		if err != nil {
+			return model.Deletion{}, err
+		}
+		err = checkUnused(tx, "account_id", id, account.Name, "Delete what uses it first, or archive it instead.")
+		if err != nil {
+			return model.Deletion{}, err
+		}
+		return model.Deletion{Kind: model.DeletedAccount, Label: account.Name}, tx.Delete(&account).Error
+	})
 }
 
 func (s *Service) ReconcileAccount(id int64, in ReconcileInput) error {
@@ -136,17 +146,19 @@ func (s *Service) checkArchivable(tx *gorm.DB, id int64) error {
 	err = tx.Raw(`
 SELECT count(*) FROM (
   SELECT account_id FROM salaries
-  WHERE amount > 0 AND effective_from >= COALESCE(
-    (SELECT max(effective_from) FROM salaries WHERE effective_from <= ?), '0001-01-01'
+  WHERE deleted_at IS NULL AND amount > 0 AND effective_from >= COALESCE(
+    (SELECT max(effective_from) FROM salaries WHERE deleted_at IS NULL AND effective_from <= ?), '0001-01-01'
   )
   UNION ALL
-  SELECT account_id FROM sips WHERE end_date IS NULL OR end_date >= ?
-) uses WHERE account_id = ?`, today, today, id).Scan(&used).Error
+  SELECT account_id FROM sips WHERE deleted_at IS NULL AND (end_date IS NULL OR end_date >= ?)
+  UNION ALL
+  SELECT account_id FROM recurring_bills WHERE deleted_at IS NULL AND (end_date IS NULL OR end_date >= ?)
+) uses WHERE account_id = ?`, today, today, today, id).Scan(&used).Error
 	if err != nil {
 		return err
 	}
 	if used > 0 {
-		return conflict("Your salary or a SIP still uses %s. Move it to another account first.", view.Name)
+		return conflict("Your salary, a SIP or a recurring bill still uses %s. Move it to another account first.", view.Name)
 	}
 	return nil
 }

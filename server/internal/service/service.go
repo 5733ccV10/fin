@@ -63,13 +63,20 @@ func (s *Service) PostDue() error {
 }
 
 func (s *Service) postDue(tx *gorm.DB) error {
-	if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", dueLock).Error; err != nil {
+	if err := lockDue(tx); err != nil {
 		return err
 	}
 	if err := s.postSalaries(tx); err != nil {
 		return err
 	}
+	if err := s.postRecurring(tx); err != nil {
+		return err
+	}
 	return s.addInstalments(tx)
+}
+
+func lockDue(tx *gorm.DB) error {
+	return tx.Exec("SELECT pg_advisory_xact_lock(?)", dueLock).Error
 }
 
 func find[T any](tx *gorm.DB, id int64, what string) (T, error) {

@@ -81,7 +81,8 @@ func (s *Service) Transactions(filter TransactionFilter) (TransactionPage, error
 		Joins("LEFT JOIN wallets v ON v.id = t.to_wallet_id").
 		Joins("LEFT JOIN categories c ON c.id = t.category_id").
 		Joins("LEFT JOIN card_bills bill ON bill.id = t.bill_id").
-		Joins("LEFT JOIN cards card ON card.id = bill.card_id")
+		Joins("LEFT JOIN cards card ON card.id = bill.card_id").
+		Where("t.deleted_at IS NULL")
 	if filter.From != "" {
 		query = query.Where("t.date >= ?", filter.From)
 	}
@@ -164,16 +165,80 @@ func (s *Service) UpdateTransaction(id int64, in TransactionInput) error {
 }
 
 func (s *Service) DeleteTransaction(id int64) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	return s.remove(func(tx *gorm.DB) (model.Deletion, error) {
 		entry, err := find[model.Transaction](tx.Clauses(forUpdate), id, "transaction")
 		if err != nil {
-			return err
+			return model.Deletion{}, err
 		}
-		if err := checkEditable(entry); err != nil {
-			return err
+		switch entry.Kind {
+		case model.KindLoan:
+			return removeLoanOf(tx, id)
+		case model.KindInvestment:
+			return removeInvestmentOf(tx, id)
 		}
-		return tx.Delete(&entry).Error
+		label, err := transactionLabel(tx, entry)
+		if err != nil {
+			return model.Deletion{}, err
+		}
+		return model.Deletion{
+			Kind:   model.DeletedTransaction,
+			Label:  label,
+			Date:   &entry.Date,
+			Amount: &entry.Amount,
+		}, tx.Delete(&entry).Error
 	})
+}
+
+func removeLoanOf(tx *gorm.DB, transactionID int64) (model.Deletion, error) {
+	var loan model.LoanEntry
+	if err := tx.Where("transaction_id = ?", transactionID).First(&loan).Error; err != nil {
+		return model.Deletion{}, err
+	}
+	return removeLoan(tx, loan.ID)
+}
+
+func removeInvestmentOf(tx *gorm.DB, transactionID int64) (model.Deletion, error) {
+	var trades []model.Trade
+	if err := tx.Where("transaction_id = ?", transactionID).Limit(1).Find(&trades).Error; err != nil {
+		return model.Deletion{}, err
+	}
+	if len(trades) > 0 {
+		return deleteTrade(tx, trades[0].ID)
+	}
+
+	var position model.OptionPosition
+	err := tx.Where("(open_transaction_id = ? OR close_transaction_id = ?)", transactionID, transactionID).
+		First(&position).Error
+	if err != nil {
+		return model.Deletion{}, err
+	}
+	if idOrZero(position.CloseTransactionID) == transactionID {
+		return model.Deletion{}, conflict("This closed an option position. Reopen the position on the Options tab instead.")
+	}
+	return removeOption(tx, position.ID)
+}
+
+func transactionLabel(tx *gorm.DB, entry model.Transaction) (string, error) {
+	var label string
+	switch entry.Kind {
+	case model.KindTransfer:
+		label = "Transfer"
+	case model.KindAdjustment:
+		label = "Balance adjustment"
+	case model.KindCardPayment:
+		label = "Card bill payment"
+	}
+	if entry.CategoryID != nil {
+		category, err := find[model.Category](tx, *entry.CategoryID, "category")
+		if err != nil {
+			return "", err
+		}
+		label = category.Name
+	}
+	if entry.Note != "" {
+		label += ": " + entry.Note
+	}
+	return label, nil
 }
 
 func (s *Service) fillTransaction(tx *gorm.DB, entry *model.Transaction, in TransactionInput) error {
@@ -240,6 +305,9 @@ func (s *Service) fillTransaction(tx *gorm.DB, entry *model.Transaction, in Tran
 	entry.CategoryID = category
 	entry.BillID = bill
 	entry.Note = note
+	if in.Kind != model.KindExpense {
+		entry.SpreadMonths = 1
+	}
 	return nil
 }
 
@@ -271,9 +339,9 @@ func idOrZero(id *int64) int64 {
 func checkEditable(entry model.Transaction) error {
 	switch entry.Kind {
 	case model.KindInvestment:
-		return conflict("This belongs to an investment. Change it from the Investments page.")
+		return conflict("This belongs to an investment. Change it under Assets & income.")
 	case model.KindLoan:
-		return conflict("This belongs to a loan. Change it from the Loans page.")
+		return conflict("This belongs to a loan. Change it on the Loans tab.")
 	}
 	return nil
 }

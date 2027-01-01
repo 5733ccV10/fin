@@ -40,10 +40,15 @@ SELECT
   i.name,
   a.name AS account_name,
   EXISTS (SELECT 1 FROM ipos p WHERE p.trade_id = t.id) AS from_ipo,
-  EXISTS (SELECT 1 FROM sip_instalments n WHERE n.trade_id = t.id) AS from_sip
+  EXISTS (
+    SELECT 1 FROM sip_instalments n
+    JOIN sips s ON s.id = n.sip_id
+    WHERE n.trade_id = t.id AND s.deleted_at IS NULL
+  ) AS from_sip
 FROM trades t
 JOIN instruments i ON i.id = t.instrument_id
 LEFT JOIN accounts a ON a.id = t.account_id
+WHERE t.deleted_at IS NULL
 ORDER BY t.date DESC, t.id DESC`).Scan(&trades).Error
 	return trades, err
 }
@@ -77,16 +82,29 @@ func (s *Service) UpdateTrade(id int64, in TradeInput) error {
 }
 
 func (s *Service) DeleteTrade(id int64) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
-		trade, err := find[model.Trade](tx.Clauses(forUpdate), id, "trade")
-		if err != nil {
-			return err
-		}
-		if err := checkNotFromIpo(tx, id); err != nil {
-			return err
-		}
-		return removeTrade(tx, trade)
+	return s.remove(func(tx *gorm.DB) (model.Deletion, error) {
+		return deleteTrade(tx, id)
 	})
+}
+
+func deleteTrade(tx *gorm.DB, id int64) (model.Deletion, error) {
+	trade, err := find[model.Trade](tx.Clauses(forUpdate), id, "trade")
+	if err != nil {
+		return model.Deletion{}, err
+	}
+	if err := checkNotFromIpo(tx, id); err != nil {
+		return model.Deletion{}, err
+	}
+	instrument, err := find[model.Instrument](tx, trade.InstrumentID, "investment")
+	if err != nil {
+		return model.Deletion{}, err
+	}
+	return model.Deletion{
+		Kind:   model.DeletedTrade,
+		Label:  tradeSummary(trade.Side, trade.Quantity, instrument.Name),
+		Date:   &trade.Date,
+		Amount: &trade.Amount,
+	}, removeTrade(tx, trade)
 }
 
 func (s *Service) saveTrade(tx *gorm.DB, trade *model.Trade, instrument model.Instrument, in TradeInput) error {
@@ -105,13 +123,13 @@ func (s *Service) saveTrade(tx *gorm.DB, trade *model.Trade, instrument model.In
 		return err
 	}
 
-	cash, action := amount, "Sold"
+	cash := amount
 	if in.Side == model.SideBuy {
-		cash, action = -amount, "Bought"
+		cash = -amount
 	}
-	summary := fmt.Sprintf("%s %s %s", action, in.Quantity, instrument.Name)
 	transactionID, err := s.syncCash(
-		tx, model.KindInvestment, trade.TransactionID, place{AccountID: in.AccountID}, in.Date, cash, summary)
+		tx, model.KindInvestment, trade.TransactionID, place{AccountID: in.AccountID},
+		in.Date, cash, tradeSummary(in.Side, in.Quantity, instrument.Name))
 	if err != nil {
 		return err
 	}
@@ -184,10 +202,15 @@ func removeTrade(tx *gorm.DB, trade model.Trade) error {
 	if err := removeCash(tx, trade.TransactionID); err != nil {
 		return err
 	}
-	if err := checkHoldings(tx, trade.InstrumentID); err != nil {
-		return err
+	return checkHoldings(tx, trade.InstrumentID)
+}
+
+func tradeSummary(side string, quantity decimal.Decimal, name string) string {
+	action := "Sold"
+	if side == model.SideBuy {
+		action = "Bought"
 	}
-	return removeUnusedInstrument(tx, trade.InstrumentID)
+	return fmt.Sprintf("%s %s %s", action, quantity, name)
 }
 
 func checkNotFromIpo(tx *gorm.DB, tradeID int64) error {

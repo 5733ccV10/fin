@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { connect, messageOf } from "./api";
 import { Bar } from "./components/Bar";
 import { DialogHost, Modal, showDialog } from "./components/Dialog";
+import { Tabs, type Tab } from "./components/Tabs";
 import { formatDate, today } from "./format";
 import { navigate, useRoute, type Route } from "./hooks";
 import { handleKey, useCommands } from "./keyboard";
@@ -9,35 +10,73 @@ import { AccountsPage } from "./pages/Accounts";
 import { CardsPage } from "./pages/Cards";
 import { CategoriesPage } from "./pages/Categories";
 import { DashboardPage } from "./pages/Dashboard";
-import { InvestmentsPage } from "./pages/Investments";
+import { DeletedPage } from "./pages/Deleted";
+import { investmentTabs } from "./pages/Investments";
 import { LoanDialog } from "./pages/LoanDialog";
 import { LoansPage } from "./pages/Loans";
+import { RecurringPage } from "./pages/Recurring";
 import { SalaryPage } from "./pages/Salary";
 import { TransactionDialog } from "./pages/TransactionDialog";
 import { TransactionsPage } from "./pages/Transactions";
+import { TrendsPage } from "./pages/Trends";
 import { WalletPage } from "./pages/Wallet";
 import { say } from "./store";
 import type { Environment } from "./types";
 
-type Page = { path: string; label: string; draw: (route: Route) => ReactNode };
+type Page = { label: string; tabs: Tab[] };
 
-const dashboard: Page = { path: "", label: "Dashboard", draw: () => <DashboardPage /> };
+function single(address: string, label: string, draw: Tab["draw"]): Page {
+  return { label, tabs: [{ address, label, draw }] };
+}
 
 const pages: Page[] = [
-  dashboard,
+  single("", "Dashboard", () => <DashboardPage />),
+  single("transactions", "Transactions", ({ query }) => (
+    <TransactionsPage key={query} query={query} />
+  )),
   {
-    path: "transactions",
-    label: "Transactions",
-    draw: ({ query }) => <TransactionsPage key={query} query={query} />,
+    label: "Accounts",
+    tabs: [
+      { address: "accounts", label: "Bank accounts", draw: () => <AccountsPage /> },
+      { address: "wallet", label: "Wallet", draw: () => <WalletPage /> },
+      {
+        address: "cards",
+        label: "Cards",
+        draw: ({ tab }) => <CardsPage key={tab} start={Number(tab)} />,
+      },
+    ],
   },
-  { path: "accounts", label: "Accounts", draw: () => <AccountsPage /> },
-  { path: "wallet", label: "Wallet", draw: () => <WalletPage /> },
-  { path: "cards", label: "Cards", draw: ({ tab }) => <CardsPage key={tab} start={Number(tab)} /> },
-  { path: "investments", label: "Investments", draw: ({ tab }) => <InvestmentsPage tab={tab} /> },
-  { path: "loans", label: "Loans", draw: ({ tab }) => <LoansPage key={tab} start={Number(tab)} /> },
-  { path: "salary", label: "Salary", draw: () => <SalaryPage /> },
-  { path: "categories", label: "Categories", draw: () => <CategoriesPage /> },
+  {
+    label: "Assets & income",
+    tabs: [
+      ...investmentTabs,
+      {
+        address: "loans",
+        label: "Loans",
+        draw: ({ tab }) => <LoansPage key={tab} start={Number(tab)} />,
+      },
+      { address: "salary", label: "Salary", draw: () => <SalaryPage /> },
+    ],
+  },
+  single("recurring", "Recurring", () => <RecurringPage />),
+  {
+    label: "Trends",
+    tabs: [
+      { address: "trends", label: "Net worth", draw: () => <TrendsPage view="worth" /> },
+      { address: "trends/savings", label: "Savings", draw: () => <TrendsPage view="savings" /> },
+      { address: "trends/mix", label: "Asset mix", draw: () => <TrendsPage view="mix" /> },
+    ],
+  },
+  single("categories", "Categories", () => <CategoriesPage />),
+  single("deleted", "Deleted", () => <DeletedPage />),
 ];
+
+const places = pages.flatMap((page) => page.tabs.map((tab) => ({ page, tab })));
+
+function findPlace({ path, tab }: Route) {
+  const at = (address: string) => places.find((place) => place.tab.address === address);
+  return at(`${path}/${tab}`) ?? at(path) ?? places[0];
+}
 
 const keyHelp: [string, string][] = [
   [`1 to ${pages.length}`, "Go to a page"],
@@ -46,7 +85,7 @@ const keyHelp: [string, string][] = [
   ["← →", "Move between lists"],
   ["Home End", "First or last row"],
   ["Enter", "Open or edit the chosen row"],
-  ["Del or X", "Delete the chosen row"],
+  ["Del or X", "Delete the chosen row; the Deleted page can restore it"],
   ["+ − T", "In a date: next day, previous day, today"],
   ["Tab Shift+Tab", "In a form: next or previous field"],
   ["Ctrl+Enter", "Save a form from any field"],
@@ -90,7 +129,7 @@ function Notice({ title, text, action }: { title: string; text: string; action?:
 
 function Shell({ environment }: { environment: Environment }) {
   const route = useRoute();
-  const page = pages.find((candidate) => candidate.path === route.path) ?? dashboard;
+  const { page, tab } = findPlace(route);
 
   useEffect(() => {
     document.addEventListener("keydown", handleKey);
@@ -115,11 +154,11 @@ function Shell({ environment }: { environment: Environment }) {
     },
     { key: "/", label: "Search", run: () => navigate("transactions?find=1") },
     { key: "?", label: "All keys", run: () => showDialog((close) => <HelpDialog onClose={close} />) },
-    ...pages.map(({ path, label }, index) => ({
+    ...pages.map(({ label, tabs }, index) => ({
       key: String(index + 1),
       label,
       hidden: true,
-      run: () => navigate(path),
+      run: () => navigate(tabs[0].address),
     })),
   ]);
 
@@ -131,20 +170,23 @@ function Shell({ environment }: { environment: Environment }) {
         <strong className="environment">{environment}</strong>
       </header>
       <nav className="pages" aria-label="Pages">
-        {pages.map(({ path, label }, index) => (
+        {pages.map((candidate, index) => (
           <a
-            key={path}
-            href={`#/${path}`}
-            aria-current={path === page.path ? "page" : undefined}
+            key={candidate.label}
+            href={`#/${candidate.tabs[0].address}`}
+            aria-current={candidate === page ? "page" : undefined}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => say("")}
           >
             <kbd>{index + 1}</kbd>
-            {label}
+            {candidate.label}
           </a>
         ))}
       </nav>
-      <main className="page">{page.draw(route)}</main>
+      <main className="page">
+        <Tabs key={page.label} label={page.label} tabs={page.tabs} current={tab} />
+        {tab.draw(route)}
+      </main>
       <Bar />
       <DialogHost />
     </div>

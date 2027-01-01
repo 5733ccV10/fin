@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
   dateToText,
   formatAmount,
+  formatPercent,
+  formatShort,
   formatSignedAmount,
   moneyToText,
   parseDecimal,
@@ -52,6 +54,19 @@ test("amounts use Indian grouping and a clear sign", () => {
   expect(formatAmount(-1205)).toBe("−12.05");
   expect(formatSignedAmount(1205)).toBe("+12.05");
   expect(formatSignedAmount(0)).toBe("0.00");
+});
+
+test("chart labels use thousands, lakhs and crores", () => {
+  expect(formatShort(0)).toBe("0");
+  expect(formatShort(95000)).toBe("950");
+  expect(formatShort(5000000)).toBe("50 K");
+  expect(formatShort(84000000)).toBe("8.4 L");
+  expect(formatShort(-1250000000)).toBe("−1.25 Cr");
+});
+
+test("percentages keep one decimal and a clear sign", () => {
+  expect(formatPercent(33.333)).toBe("33.3%");
+  expect(formatPercent(-5)).toBe("−5.0%");
 });
 
 describe("readDate", () => {

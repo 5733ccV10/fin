@@ -21,7 +21,7 @@ SELECT
   (b.opening_amount + COALESCE(sum(t.amount) FILTER (WHERE t.kind = 'expense'), 0))::bigint AS total,
   COALESCE(sum(t.amount) FILTER (WHERE t.kind = 'card_payment'), 0)::bigint AS paid
 FROM card_bills b
-LEFT JOIN transactions t ON t.bill_id = b.id
+LEFT JOIN transactions t ON t.bill_id = b.id AND t.deleted_at IS NULL
 `
 
 type CardInput struct {
@@ -138,12 +138,33 @@ func (s *Service) UpdateCard(id int64, in CardInput) error {
 				return conflict("Settle every bill of %s before archiving it.", card.Name)
 			}
 		}
+
+		var used int64
+		err = tx.Raw(`
+SELECT count(*) FROM recurring_bills
+WHERE deleted_at IS NULL AND card_id = ? AND (end_date IS NULL OR end_date >= ?)`, id, s.Today()).Scan(&used).Error
+		if err != nil {
+			return err
+		}
+		if used > 0 {
+			return conflict("A recurring bill still uses %s. Change how it's paid first.", card.Name)
+		}
 		return nil
 	})
 }
 
 func (s *Service) DeleteCard(id int64) error {
-	return s.db.Delete(&model.Card{}, id).Error
+	return s.remove(func(tx *gorm.DB) (model.Deletion, error) {
+		card, err := find[model.Card](tx.Clauses(forUpdate), id, "card")
+		if err != nil {
+			return model.Deletion{}, err
+		}
+		err = checkUnused(tx, "card_id", id, card.Name, "Delete what uses it first, or archive it instead.")
+		if err != nil {
+			return model.Deletion{}, err
+		}
+		return model.Deletion{Kind: model.DeletedCard, Label: card.Name}, tx.Delete(&card).Error
+	})
 }
 
 func (s *Service) UpdateBill(id int64, in BillInput) error {
@@ -192,18 +213,9 @@ func (s *Service) rescheduleOpenBill(tx *gorm.DB, card model.Card) error {
 }
 
 func billForExpense(tx *gorm.DB, entry model.Transaction, cardID int64, date model.Date) (*int64, error) {
-	if cardID == 0 {
-		return nil, invalid("Choose a card.")
-	}
-	card, err := find[model.Card](tx.Clauses(forUpdate), cardID, "card")
+	card, err := usableCard(tx, cardID, date)
 	if err != nil {
 		return nil, err
-	}
-	if card.Archived {
-		return nil, conflict("%s is archived.", card.Name)
-	}
-	if date < card.OpeningDate {
-		return nil, invalid("%s is tracked from %s. Anything earlier belongs to the bill you started with.", card.Name, card.OpeningDate)
 	}
 
 	if entry.Kind == model.KindExpense && entry.BillID != nil && entry.Date == date {
@@ -234,6 +246,23 @@ func billForExpense(tx *gorm.DB, entry model.Transaction, cardID int64, date mod
 		return nil, err
 	}
 	return &bill.ID, nil
+}
+
+func usableCard(tx *gorm.DB, id int64, date model.Date) (model.Card, error) {
+	if id == 0 {
+		return model.Card{}, invalid("Choose a card.")
+	}
+	card, err := find[model.Card](tx.Clauses(forUpdate), id, "card")
+	if err != nil {
+		return card, err
+	}
+	if card.Archived {
+		return card, conflict("%s is archived.", card.Name)
+	}
+	if date < card.OpeningDate {
+		return card, invalid("%s is tracked from %s. Anything earlier belongs to the bill you started with.", card.Name, card.OpeningDate)
+	}
+	return card, nil
 }
 
 func checkBillPayment(tx *gorm.DB, entry model.Transaction, billID, amount int64) error {

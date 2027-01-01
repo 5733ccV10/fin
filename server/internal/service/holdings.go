@@ -17,7 +17,7 @@ SELECT DISTINCT ON (instrument_id) instrument_id, date, price
 FROM (
   SELECT instrument_id, date, price, 1 AS entered, 0 AS id FROM prices
   UNION ALL
-  SELECT instrument_id, date, price, 0 AS entered, id FROM trades WHERE price > 0
+  SELECT instrument_id, date, price, 0 AS entered, id FROM trades WHERE price > 0 AND deleted_at IS NULL
 ) known
 ORDER BY instrument_id, date DESC, entered DESC, id DESC`
 )

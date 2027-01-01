@@ -1,7 +1,7 @@
 import { Loaded, Panel, Tag } from "../components/Display";
 import { List } from "../components/List";
 import { TransactionList } from "../components/TransactionList";
-import { formatAmount, formatDate, today } from "../format";
+import { formatAmount, formatDate, formatMoney, today } from "../format";
 import { navigate, useApi } from "../hooks";
 import type { Borrower, Card, DashboardData } from "../types";
 import { billStatuses, billsToPay, payBill } from "./Cards";
@@ -53,6 +53,11 @@ function Summary({ data }: { data: DashboardData }) {
 
 function Attention({ data }: { data: DashboardData }) {
   const items = [
+    {
+      count: data.pendingDues,
+      address: "recurring",
+      text: plural(data.pendingDues, "recurring bill", "recurring bills") + " to record",
+    },
     {
       count: data.pendingInstalments,
       address: "investments/sips",
@@ -116,6 +121,10 @@ function Spending({ data }: { data: DashboardData }) {
         },
       ]}
       empty="No spending recorded this month."
+      foot={
+        data.spendingFromBefore > 0 &&
+        `Includes ${formatMoney(data.spendingFromBefore)} from bills you paid earlier and spread over several months.`
+      }
     />
   );
 }
@@ -197,7 +206,7 @@ export function DashboardPage() {
                   run: (wallet) => navigate(`transactions?walletId=${wallet.id}`),
                 },
               ]}
-              empty="Press 4 to add the cash you have."
+              empty="Press 3, then Alt+2, to add the cash you have."
             />
             <CardBills cards={cards.data ?? []} error={cards.error} />
             <List

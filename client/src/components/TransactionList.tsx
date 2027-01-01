@@ -34,6 +34,12 @@ function titleOf(transaction: Transaction): string {
 function changesOf(transaction: Transaction): string {
   const place = transaction.accountName ?? transaction.walletName;
   if (transaction.kind === "transfer") return "Both balances will change.";
+  if (transaction.kind === "loan") {
+    return `The loan entry goes too, so what they owe and the balance of ${place} will change.`;
+  }
+  if (transaction.kind === "investment") {
+    return `The investment entry goes too, so your investments and the balance of ${place} will change.`;
+  }
   if (transaction.kind === "card_payment") return `The bill and the balance of ${place} will change.`;
   return place ? `The balance of ${place} will change.` : "The card bill will change.";
 }
@@ -66,7 +72,14 @@ function Amount({ transaction }: { transaction: Transaction }) {
 
 const columns: Column<Transaction>[] = [
   { label: "Date", cell: (row) => formatDate(row.date) },
-  { label: "Details", cell: titleOf },
+  {
+    label: "Details",
+    cell: (row) => (
+      <>
+        {titleOf(row)} {row.spreadMonths > 1 && <Tag>Over {row.spreadMonths} months</Tag>}
+      </>
+    ),
+  },
   { label: "Note", cell: (row) => <Note text={row.note} /> },
   { label: "Where", cell: (row) => <Where transaction={row} /> },
   { label: "Amount", end: true, cell: (row) => <Amount transaction={row} /> },
@@ -99,7 +112,6 @@ const actions: RowAction<Transaction>[] = [
   {
     key: "Delete",
     label: "Delete",
-    when: (row) => owners[row.kind] === undefined,
     run: (row) =>
       confirmDelete(
         "Delete transaction",

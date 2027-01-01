@@ -50,6 +50,7 @@ LEFT JOIN accounts a ON a.id = p.account_id
 LEFT JOIN LATERAL (
   SELECT price, date FROM option_prices WHERE option_id = p.id ORDER BY date DESC LIMIT 1
 ) q ON true
+WHERE p.deleted_at IS NULL
 ORDER BY p.closed_on IS NOT NULL, p.closed_on DESC, p.expiry, p.id`).Scan(&options).Error
 	if err != nil {
 		return nil, err
@@ -121,15 +122,29 @@ func (s *Service) ReopenOption(id int64) error {
 }
 
 func (s *Service) DeleteOption(id int64) error {
-	return s.changeOption(id, func(tx *gorm.DB, position *model.OptionPosition) error {
-		if err := tx.Delete(&model.OptionPosition{}, id).Error; err != nil {
-			return err
-		}
-		if err := removeCash(tx, position.OpenTransactionID); err != nil {
-			return err
-		}
-		return removeCash(tx, position.CloseTransactionID)
+	return s.remove(func(tx *gorm.DB) (model.Deletion, error) {
+		return removeOption(tx, id)
 	})
+}
+
+func removeOption(tx *gorm.DB, id int64) (model.Deletion, error) {
+	position, err := find[model.OptionPosition](tx.Clauses(forUpdate), id, "option position")
+	if err != nil {
+		return model.Deletion{}, err
+	}
+	if err := tx.Delete(&model.OptionPosition{}, id).Error; err != nil {
+		return model.Deletion{}, err
+	}
+	if err := removeCash(tx, position.OpenTransactionID); err != nil {
+		return model.Deletion{}, err
+	}
+	premium := paise(optionQuantity(position), position.OpenPremium)
+	return model.Deletion{
+		Kind:   model.DeletedOption,
+		Label:  optionLabel(position),
+		Date:   &position.OpenedOn,
+		Amount: &premium,
+	}, removeCash(tx, position.CloseTransactionID)
 }
 
 func (s *Service) SetOptionPrice(id int64, in PriceInput) error {
