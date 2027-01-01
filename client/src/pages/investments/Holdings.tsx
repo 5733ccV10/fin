@@ -3,18 +3,10 @@ import { confirmDelete, FormDialog, showDialog } from "../../components/Dialog";
 import { Gain, Loaded, Note, Tag } from "../../components/Display";
 import { DateField, NumberField, TextField } from "../../components/Fields";
 import { List, type Column, type RowAction } from "../../components/List";
-import {
-  formatAmount,
-  formatDate,
-  formatMoment,
-  formatNumber,
-  parseDecimal,
-  today,
-} from "../../format";
+import { formatAmount, formatDate, formatNumber, parseDecimal, today } from "../../format";
 import { navigate, useApi, useForm } from "../../hooks";
 import { useCommands } from "../../keyboard";
-import type { Holding, InstrumentKind, PriceSource, Trade } from "../../types";
-import { ListingField, readListing } from "./InstrumentFields";
+import type { Holding, InstrumentKind, Trade } from "../../types";
 import { TradeDialog } from "./TradeDialog";
 
 const groups: { kind: InstrumentKind; title: string; empty: string }[] = [
@@ -64,54 +56,6 @@ function RenameDialog({ holding, onClose }: { holding: Holding; onClose: () => v
   );
 }
 
-function MatchDialog({ holding, onClose }: { holding: Holding; onClose: () => void }) {
-  const { values, set } = useForm({ text: holding.name, code: holding.code ?? "" });
-  return (
-    <FormDialog
-      title={`Daily price for ${holding.name}`}
-      onClose={onClose}
-      onSubmit={() =>
-        api.put(`/instruments/${holding.instrumentId}/listing`, { code: readListing(values.code) })
-      }
-    >
-      <p className="hint">
-        {holding.code
-          ? `Now using ${holding.listingName ?? holding.code}.`
-          : "Not matched, so its price only changes when you type it."}
-      </p>
-      <TextField
-        label="Search"
-        hint={
-          holding.kind === "stock"
-            ? "Part of the company's name, or its NSE symbol."
-            : "A few words of the fund's name. Check the plan and option match yours."
-        }
-        value={values.text}
-        required
-        onChange={(text) => {
-          set("text", text);
-          set("code", "");
-        }}
-      />
-      <ListingField
-        kind={holding.kind}
-        text={values.text}
-        value={values.code}
-        onChange={(code) => set("code", code)}
-      />
-    </FormDialog>
-  );
-}
-
-function sourceNote(source?: PriceSource): string | undefined {
-  if (!source) return undefined;
-  const last = source.downloadedAt
-    ? `Daily prices last checked ${formatMoment(source.downloadedAt)}.`
-    : "Daily prices haven't been downloaded yet.";
-  if (!source.problem) return last;
-  return `${last} The latest try failed: ${source.problem}. It tries again every hour.`;
-}
-
 function isSold(holding: Holding): boolean {
   return Number(holding.quantity) === 0;
 }
@@ -122,7 +66,6 @@ const holdingColumns: Column<Holding>[] = [
     cell: (holding) => (
       <>
         {holding.name} {isSold(holding) && <Tag>Sold</Tag>}
-        {!isSold(holding) && !holding.code && <Tag>No daily price</Tag>}
       </>
     ),
   },
@@ -169,11 +112,6 @@ const holdingActions: RowAction<Holding>[] = [
     label: "Update price",
     when: (holding) => !isSold(holding),
     run: (holding) => showDialog((close) => <PriceDialog holding={holding} onClose={close} />),
-  },
-  {
-    key: "m",
-    label: "Match daily price",
-    run: (holding) => showDialog((close) => <MatchDialog holding={holding} onClose={close} />),
   },
   {
     key: "r",
@@ -230,7 +168,6 @@ function addTrade(kind: InstrumentKind) {
 export function HoldingsTab() {
   const holdings = useApi<Holding[]>("/holdings");
   const trades = useApi<Trade[]>("/trades");
-  const sources = useApi<PriceSource[]>("/price-sources");
   useCommands("page", [
     { key: "a", label: "Add stock trade", run: () => addTrade("stock") },
     { key: "f", label: "Add fund trade", run: () => addTrade("mutual_fund") },
@@ -253,7 +190,6 @@ export function HoldingsTab() {
                   rowKey={(holding) => holding.instrumentId}
                   actions={holdingActions}
                   empty={empty}
-                  foot={sourceNote(sources.data?.find((source) => source.kind === kind))}
                 />
               ))}
               <List

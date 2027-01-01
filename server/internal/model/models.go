@@ -202,21 +202,7 @@ type Instrument struct {
 	ID        int64     `json:"id"`
 	Kind      string    `json:"kind"`
 	Name      string    `json:"name"`
-	Code      *string   `json:"code"`
 	CreatedAt time.Time `json:"-"`
-}
-
-type Listing struct {
-	Kind  string          `json:"kind" gorm:"primaryKey"`
-	Code  string          `json:"code" gorm:"primaryKey"`
-	Name  string          `json:"name"`
-	Date  Date            `json:"date"`
-	Price decimal.Decimal `json:"price"`
-}
-
-type PriceDownload struct {
-	Kind         string `gorm:"primaryKey"`
-	DownloadedAt time.Time
 }
 
 type Trade struct {
