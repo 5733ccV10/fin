@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+
+/PLAN.md
+
+/backups/
+*.dump
+
+node_modules/
+dist/
+*.exe
