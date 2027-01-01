@@ -1,50 +1,26 @@
 import { api } from "../api";
 import { confirmDelete, FormDialog, showDialog } from "../components/Dialog";
 import { Loaded, Tag } from "../components/Display";
-import {
-  ArchivedField,
-  DateField,
-  NumberField,
-  SelectField,
-  TextField,
-  type Choice,
-} from "../components/Fields";
+import { ArchivedField, DateField, NumberField, TextField } from "../components/Fields";
 import { List, type Column, type RowAction } from "../components/List";
-import { formatAmount, formatMoney, moneyToText, parseMoney, today } from "../format";
+import { formatAmount, moneyToText, parseMoney, today } from "../format";
 import { navigate, useApi, useForm } from "../hooks";
 import { useCommands } from "../keyboard";
-import type { Account, AccountKind } from "../types";
-
-const kinds: Choice<AccountKind>[] = [
-  { value: "bank", label: "Bank account" },
-  { value: "cash", label: "Cash" },
-  { value: "credit_card", label: "Credit card" },
-];
-
-function flipForCard(kind: AccountKind, paise: number): number {
-  return kind === "credit_card" && paise !== 0 ? -paise : paise;
-}
+import type { Account } from "../types";
+import { ReconcileDialog } from "./ReconcileDialog";
 
 function AccountDialog({ account, onClose }: { account?: Account; onClose: () => void }) {
   const { values, set } = useForm({
     name: account?.name ?? "",
-    kind: account?.kind ?? ("bank" as AccountKind),
-    openingBalance: account
-      ? moneyToText(flipForCard(account.kind, account.openingBalance))
-      : "",
+    openingBalance: account ? moneyToText(account.openingBalance) : "",
     openingDate: account?.openingDate ?? today(),
     archived: account?.archived ?? false,
   });
-  const isCard = values.kind === "credit_card";
 
   const save = async () => {
     const body = {
       name: values.name,
-      kind: values.kind,
-      openingBalance: flipForCard(
-        values.kind,
-        parseMoney(values.openingBalance, isCard ? "The amount owed" : "The opening balance"),
-      ),
+      openingBalance: parseMoney(values.openingBalance, "The opening balance"),
       openingDate: values.openingDate,
       archived: values.archived,
     };
@@ -52,18 +28,16 @@ function AccountDialog({ account, onClose }: { account?: Account; onClose: () =>
   };
 
   return (
-    <FormDialog title={account ? "Edit account" : "Add account"} onClose={onClose} onSubmit={save}>
+    <FormDialog
+      title={account ? "Edit bank account" : "Add bank account"}
+      onClose={onClose}
+      onSubmit={save}
+    >
       <TextField
         label="Name"
         value={values.name}
         required
         onChange={(name) => set("name", name)}
-      />
-      <SelectField
-        label="Type"
-        value={values.kind}
-        choices={kinds}
-        onChange={(kind) => set("kind", kind)}
       />
       <DateField
         label="Track from"
@@ -72,7 +46,7 @@ function AccountDialog({ account, onClose }: { account?: Account; onClose: () =>
         onChange={(openingDate) => set("openingDate", openingDate)}
       />
       <NumberField
-        label={isCard ? "Owed that morning (₹)" : "Balance that morning (₹)"}
+        label="Balance that morning (₹)"
         hint="At the start of that day, before any transactions."
         value={values.openingBalance}
         onChange={(openingBalance) => set("openingBalance", openingBalance)}
@@ -87,35 +61,6 @@ function AccountDialog({ account, onClose }: { account?: Account; onClose: () =>
   );
 }
 
-function ReconcileDialog({ account, onClose }: { account: Account; onClose: () => void }) {
-  const isCard = account.kind === "credit_card";
-  const { values, set } = useForm({ balance: "" });
-
-  return (
-    <FormDialog
-      title={`Reconcile ${account.name}`}
-      done={`${account.name} reconciled.`}
-      onClose={onClose}
-      onSubmit={() =>
-        api.post(`/accounts/${account.id}/reconcile`, {
-          balance: flipForCard(account.kind, parseMoney(values.balance, "The amount")),
-        })
-      }
-    >
-      <p className="hint">
-        {isCard ? "Fin says you owe " : "Fin says the balance is "}
-        <strong>{formatMoney(flipForCard(account.kind, account.balance))}</strong>. Any difference is
-        recorded today as an adjustment.
-      </p>
-      <NumberField
-        label={isCard ? "You really owe (₹)" : "Real balance (₹)"}
-        value={values.balance}
-        onChange={(balance) => set("balance", balance)}
-      />
-    </FormDialog>
-  );
-}
-
 const columns: Column<Account>[] = [
   {
     label: "Account",
@@ -125,7 +70,6 @@ const columns: Column<Account>[] = [
       </>
     ),
   },
-  { label: "Type", cell: (account) => kinds.find((kind) => kind.value === account.kind)?.label },
   { label: "Balance", end: true, cell: (account) => formatAmount(account.balance) },
   {
     label: "Blocked for IPOs",
@@ -135,8 +79,7 @@ const columns: Column<Account>[] = [
   {
     label: "Available",
     end: true,
-    cell: (account) =>
-      account.kind === "credit_card" ? "–" : formatAmount(account.balance - account.blocked),
+    cell: (account) => formatAmount(account.balance - account.blocked),
   },
 ];
 
@@ -157,14 +100,21 @@ const actions: RowAction<Account>[] = [
     label: "Reconcile",
     when: (account) => !account.archived,
     run: (account) =>
-      showDialog((close) => <ReconcileDialog account={account} onClose={close} />),
+      showDialog((close) => (
+        <ReconcileDialog
+          name={account.name}
+          balance={account.balance}
+          path={`/accounts/${account.id}`}
+          onClose={close}
+        />
+      )),
   },
   {
     key: "Delete",
     label: "Delete",
     run: (account) =>
       confirmDelete(
-        "Delete account",
+        "Delete bank account",
         `Delete ${account.name}? This only works if nothing uses it.`,
         `/accounts/${account.id}`,
       ),
@@ -176,7 +126,7 @@ export function AccountsPage() {
   useCommands("page", [
     {
       key: "a",
-      label: "Add account",
+      label: "Add bank account",
       run: () => showDialog((close) => <AccountDialog onClose={close} />),
     },
   ]);
@@ -185,12 +135,12 @@ export function AccountsPage() {
     <Loaded from={accounts}>
       {(data) => (
         <List
-          title="Accounts"
+          title="Bank accounts"
           columns={columns}
           rows={data}
           rowKey={(account) => account.id}
           actions={actions}
-          empty="Press A to add a bank account, cash or a credit card."
+          empty="Press A to add a bank account."
         />
       )}
     </Loaded>

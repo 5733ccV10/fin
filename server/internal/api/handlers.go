@@ -62,14 +62,18 @@ func byID(run func(int64) error) gin.HandlerFunc {
 func listTransactions(app *service.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		filter := service.TransactionFilter{
-			Kind:  c.Query("kind"),
-			Text:  c.Query("text"),
-			Limit: defaultPage,
+			Kind:   c.Query("kind"),
+			Method: c.Query("method"),
+			Text:   c.Query("text"),
+			Limit:  defaultPage,
 		}
 		err := errors.Join(
 			queryDate(c, "from", &filter.From),
 			queryDate(c, "to", &filter.To),
 			queryNumber(c, "accountId", &filter.AccountID),
+			queryNumber(c, "walletId", &filter.WalletID),
+			queryNumber(c, "cardId", &filter.CardID),
+			queryNumber(c, "billId", &filter.BillID),
 			queryNumber(c, "categoryId", &filter.CategoryID),
 			queryNumber(c, "limit", &filter.Limit),
 			queryNumber(c, "offset", &filter.Offset),

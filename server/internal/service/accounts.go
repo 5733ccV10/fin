@@ -21,7 +21,6 @@ LEFT JOIN (
 
 type AccountInput struct {
 	Name           string     `json:"name"`
-	Kind           string     `json:"kind"`
 	OpeningBalance int64      `json:"openingBalance"`
 	OpeningDate    model.Date `json:"openingDate"`
 	Archived       bool       `json:"archived"`
@@ -101,17 +100,7 @@ func (s *Service) ReconcileAccount(id int64, in ReconcileInput) error {
 		if err != nil {
 			return err
 		}
-		difference := in.Balance - view.Balance
-		if difference == 0 {
-			return nil
-		}
-		return tx.Create(&model.Transaction{
-			Kind:      model.KindAdjustment,
-			Date:      s.Today(),
-			Amount:    difference,
-			AccountID: id,
-			Note:      "Reconciled",
-		}).Error
+		return s.adjustBalance(tx, place{AccountID: &id}, in.Balance-view.Balance)
 	})
 }
 
@@ -120,11 +109,6 @@ func (s *Service) fillAccount(account *model.Account, in AccountInput) error {
 	if err != nil {
 		return err
 	}
-	switch in.Kind {
-	case model.AccountBank, model.AccountCash, model.AccountCreditCard:
-	default:
-		return invalid("Choose an account type.")
-	}
 	if err := checkRange("The opening balance", in.OpeningBalance); err != nil {
 		return err
 	}
@@ -132,7 +116,6 @@ func (s *Service) fillAccount(account *model.Account, in AccountInput) error {
 		return err
 	}
 	account.Name = name
-	account.Kind = in.Kind
 	account.OpeningBalance = in.OpeningBalance
 	account.OpeningDate = in.OpeningDate
 	account.Archived = in.Archived

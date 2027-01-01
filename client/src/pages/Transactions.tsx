@@ -1,13 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import { Loaded } from "../components/Display";
-import { DateField, SelectField, type Choice } from "../components/Fields";
+import { DateField, methodLabels, SelectField, type Choice } from "../components/Fields";
 import { TransactionList } from "../components/TransactionList";
 import { navigate, useApi, useForm } from "../hooks";
 import { focusList, useCommands, type Command } from "../keyboard";
-import type { Account, Category, TransactionPage } from "../types";
+import type { Account, Card, Category, TransactionPage, Wallet } from "../types";
 
 const pageSize = 50;
-const noFilters = { from: "", to: "", accountId: "", categoryId: "", kind: "", text: "" };
+const noFilters = {
+  from: "",
+  to: "",
+  accountId: "",
+  walletId: "",
+  cardId: "",
+  billId: "",
+  categoryId: "",
+  kind: "",
+  method: "",
+  text: "",
+};
 
 type Filters = typeof noFilters;
 
@@ -18,10 +29,21 @@ const kinds: Choice[] = [
   { value: "expense", label: "Expense" },
   { value: "income", label: "Income" },
   { value: "transfer", label: "Transfer" },
+  { value: "card_payment", label: "Card bill payment" },
   { value: "investment", label: "Investment" },
   { value: "loan", label: "Loan" },
   { value: "adjustment", label: "Adjustment" },
 ];
+
+const methods: Choice[] = [
+  everything,
+  ...Object.entries(methodLabels).map(([value, label]) => ({ value, label })),
+];
+
+function titleFor(values: Filters): string {
+  if (values.billId) return "Expenses and payments on this bill";
+  return Object.values(values).some(Boolean) ? "Transactions that match" : "All transactions";
+}
 
 function filtersFrom(query: string): Filters {
   const given = new URLSearchParams(query);
@@ -40,6 +62,8 @@ function leaveFilters() {
 
 export function TransactionsPage({ query }: { query: string }) {
   const accounts = useApi<Account[]>("/accounts");
+  const wallets = useApi<Wallet[]>("/wallets");
+  const cards = useApi<Card[]>("/cards");
   const categories = useApi<Category[]>("/categories");
   const { values, set } = useForm(filtersFrom(query));
   const [text, setText] = useState(values.text);
@@ -104,6 +128,14 @@ export function TransactionsPage({ query }: { query: string }) {
     value: String(account.id),
     label: account.name,
   }));
+  const walletChoices = (wallets.data ?? []).map((wallet) => ({
+    value: String(wallet.id),
+    label: wallet.name,
+  }));
+  const cardChoices = (cards.data ?? []).map((card) => ({
+    value: String(card.id),
+    label: card.name,
+  }));
 
   return (
     <>
@@ -151,6 +183,24 @@ export function TransactionsPage({ query }: { query: string }) {
           onChange={(accountId) => change("accountId", accountId)}
         />
         <SelectField
+          label="Wallet"
+          value={values.walletId}
+          choices={[everything, ...walletChoices]}
+          onChange={(walletId) => change("walletId", walletId)}
+        />
+        <SelectField
+          label="Card"
+          value={values.cardId}
+          choices={[everything, ...cardChoices]}
+          onChange={(cardId) => change("cardId", cardId)}
+        />
+        <SelectField
+          label="Paid by"
+          value={values.method}
+          choices={methods}
+          onChange={(method) => change("method", method)}
+        />
+        <SelectField
           label="Category"
           value={values.categoryId}
           choices={[everything, ...categoryChoices]}
@@ -167,7 +217,7 @@ export function TransactionsPage({ query }: { query: string }) {
         {(data) => (
           <TransactionList
             key={offset}
-            title={filtered ? "Transactions that match" : "All transactions"}
+            title={titleFor(values)}
             transactions={data.items}
             empty={
               filtered

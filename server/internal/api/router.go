@@ -28,6 +28,18 @@ func NewRouter(app *service.Service, environment string) http.Handler {
 	api.DELETE("/accounts/:id", byID(app.DeleteAccount))
 	api.POST("/accounts/:id/reconcile", update(app.ReconcileAccount))
 
+	api.GET("/wallets", load(app.Wallets))
+	api.POST("/wallets", create(app.CreateWallet))
+	api.PUT("/wallets/:id", update(app.UpdateWallet))
+	api.DELETE("/wallets/:id", byID(app.DeleteWallet))
+	api.POST("/wallets/:id/reconcile", update(app.ReconcileWallet))
+
+	api.GET("/cards", load(app.Cards))
+	api.POST("/cards", create(app.CreateCard))
+	api.PUT("/cards/:id", update(app.UpdateCard))
+	api.DELETE("/cards/:id", byID(app.DeleteCard))
+	api.PUT("/bills/:id", update(app.UpdateBill))
+
 	api.GET("/categories", load(app.Categories))
 	api.POST("/categories", create(app.CreateCategory))
 	api.PUT("/categories/:id", update(app.UpdateCategory))

@@ -27,6 +27,34 @@ func dayInMonth(month model.Date, day int) model.Date {
 	return model.DateOf(first.AddDate(0, 0, min(day, last)-1))
 }
 
+func nextDay(date model.Date) model.Date {
+	return model.DateOf(date.Time().AddDate(0, 0, 1))
+}
+
+func billDate(purchase model.Date, day int) model.Date {
+	month := monthStart(purchase)
+	if date := dayInMonth(month, day); date >= purchase {
+		return date
+	}
+	return dayInMonth(nextMonth(month), day)
+}
+
+func billDateBefore(date model.Date, day int) model.Date {
+	month := monthStart(date)
+	if earlier := dayInMonth(month, day); earlier < date {
+		return earlier
+	}
+	return dayInMonth(model.DateOf(month.Time().AddDate(0, -1, 0)), day)
+}
+
+func dueDate(statement model.Date, day int) model.Date {
+	month := monthStart(statement)
+	if date := dayInMonth(month, day); date > statement {
+		return date
+	}
+	return dayInMonth(nextMonth(month), day)
+}
+
 func dueSalaries(salaries []model.Salary, posted map[model.Date]bool, today model.Date) []salaryDue {
 	due := []salaryDue{}
 	if len(salaries) == 0 {

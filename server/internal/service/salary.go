@@ -107,7 +107,7 @@ func (s *Service) postSalaries(tx *gorm.DB) error {
 			Kind:       model.KindIncome,
 			Date:       due.date,
 			Amount:     due.salary.Amount,
-			AccountID:  account.ID,
+			AccountID:  &account.ID,
 			CategoryID: &category.ID,
 			Note:       "Salary",
 		}

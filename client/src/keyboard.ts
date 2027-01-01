@@ -110,13 +110,20 @@ function moveList(step: number): boolean {
   return focusList(next?.dataset.list);
 }
 
+export function tabNumber(event: Pick<KeyboardEvent, "altKey" | "ctrlKey" | "code">): number {
+  if (!event.altKey || event.ctrlKey) return 0;
+  return Number(/^Digit([1-9])$/.exec(event.code)?.[1] ?? 0);
+}
+
 export function handleKey(event: KeyboardEvent) {
-  if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
+  const tab = tabNumber(event);
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || (event.altKey && !tab)) return;
   if (document.querySelector("dialog[open]")) return;
   const target = event.target instanceof HTMLElement ? event.target : undefined;
   if (target?.matches("input, select, textarea")) return;
 
-  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  const pressed = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  const key = tab ? `Alt+${tab}` : pressed;
   if (key === "Enter" && (event.repeat || target?.closest("a, button"))) return;
 
   const step = steps[key];

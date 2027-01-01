@@ -9,13 +9,16 @@ type CategoryTotal struct {
 type Dashboard struct {
 	NetWorth           int64             `json:"netWorth"`
 	AccountsTotal      int64             `json:"accountsTotal"`
+	WalletsTotal       int64             `json:"walletsTotal"`
 	InvestmentsTotal   int64             `json:"investmentsTotal"`
 	LoansTotal         int64             `json:"loansTotal"`
 	Borrowers          int               `json:"borrowers"`
+	CardsTotal         int64             `json:"cardsTotal"`
 	Income             int64             `json:"income"`
 	Spending           int64             `json:"spending"`
 	SpendingByCategory []CategoryTotal   `json:"spendingByCategory"`
 	Accounts           []AccountView     `json:"accounts"`
+	Wallets            []WalletView      `json:"wallets"`
 	Recent             []TransactionView `json:"recent"`
 	PendingInstalments int64             `json:"pendingInstalments"`
 	OpenIpos           int64             `json:"openIpos"`
@@ -46,6 +49,14 @@ func (s *Service) Dashboard() (Dashboard, error) {
 	for _, account := range accounts {
 		dashboard.AccountsTotal += account.Balance
 	}
+	wallets, err := s.Wallets()
+	if err != nil {
+		return dashboard, err
+	}
+	dashboard.Wallets = wallets
+	for _, wallet := range wallets {
+		dashboard.WalletsTotal += wallet.Balance
+	}
 
 	holdings, err := s.Holdings()
 	if err != nil {
@@ -71,7 +82,15 @@ func (s *Service) Dashboard() (Dashboard, error) {
 			dashboard.Borrowers++
 		}
 	}
-	dashboard.NetWorth = dashboard.AccountsTotal + dashboard.InvestmentsTotal + dashboard.LoansTotal
+	cards, err := s.Cards()
+	if err != nil {
+		return dashboard, err
+	}
+	for _, card := range cards {
+		dashboard.CardsTotal += card.Owed
+	}
+	dashboard.NetWorth = dashboard.AccountsTotal + dashboard.WalletsTotal +
+		dashboard.InvestmentsTotal + dashboard.LoansTotal - dashboard.CardsTotal
 
 	var totals monthTotals
 	err = s.db.Raw(`

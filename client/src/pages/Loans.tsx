@@ -45,7 +45,10 @@ function Ledger({ borrower }: { borrower: Borrower }) {
         { label: "Date", cell: (entry) => formatDate(entry.date) },
         { label: "Entry", cell: (entry) => (entry.kind === "lent" ? "Lent" : "Paid back") },
         { label: "Note", cell: (entry) => <Note text={entry.note} /> },
-        { label: "Account", cell: (entry) => entry.accountName ?? "–" },
+        {
+          label: "Account or wallet",
+          cell: (entry) => entry.accountName ?? entry.walletName ?? "–",
+        },
         {
           label: "Amount",
           end: true,
@@ -74,7 +77,7 @@ function Ledger({ borrower }: { borrower: Borrower }) {
           run: (entry) =>
             confirmDelete(
               "Delete loan entry",
-              `Delete ${formatMoney(entry.amount)} ${entry.kind === "lent" ? "lent to" : "paid back by"} ${borrower.name}? What they owe and the account balance will change.`,
+              `Delete ${formatMoney(entry.amount)} ${entry.kind === "lent" ? "lent to" : "paid back by"} ${borrower.name}? What they owe and your balance will change.`,
               `/loans/${entry.id}`,
             ),
         },

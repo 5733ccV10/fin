@@ -17,6 +17,9 @@ describe("parseMoney", () => {
     expect(parseMoney("1,23,456.7", "Amount")).toBe(12345670);
     expect(parseMoney("₹ 0.29", "Amount")).toBe(29);
     expect(parseMoney("1005", "Amount")).toBe(100500);
+    for (const text of ["50000", "50 000", "50,000", "₹50,000"]) {
+      expect(parseMoney(text, "Amount")).toBe(5000000);
+    }
     expect(parseMoney("-12.05", "Amount")).toBe(-1205);
   });
 
