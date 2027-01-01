@@ -8,6 +8,7 @@ import { navigate, useApi, useForm } from "../hooks";
 import { useCommands } from "../keyboard";
 import type { Account } from "../types";
 import { ReconcileDialog } from "./ReconcileDialog";
+import { TransactionDialog } from "./TransactionDialog";
 
 function AccountDialog({ account, onClose }: { account?: Account; onClose: () => void }) {
   const { values, set } = useForm({
@@ -88,6 +89,18 @@ const actions: RowAction<Account>[] = [
     key: "Enter",
     label: "Transactions",
     run: (account) => navigate(`transactions?accountId=${account.id}`),
+  },
+  {
+    key: "t",
+    label: "Transfer",
+    when: (account) => !account.archived,
+    run: (account) =>
+      showDialog((close) => (
+        <TransactionDialog
+          transfer={{ title: "Transfer money", fromAccount: account.id }}
+          onClose={close}
+        />
+      )),
   },
   {
     key: "e",

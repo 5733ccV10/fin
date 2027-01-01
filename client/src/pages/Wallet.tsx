@@ -65,7 +65,23 @@ const actions: RowAction<Wallet>[] = [
     key: "w",
     label: "Withdraw cash",
     run: (wallet) =>
-      showDialog((close) => <TransactionDialog withdrawTo={wallet.id} onClose={close} />),
+      showDialog((close) => (
+        <TransactionDialog
+          transfer={{ title: "Withdraw cash", toWallet: wallet.id }}
+          onClose={close}
+        />
+      )),
+  },
+  {
+    key: "d",
+    label: "Deposit cash",
+    run: (wallet) =>
+      showDialog((close) => (
+        <TransactionDialog
+          transfer={{ title: "Deposit cash", fromWallet: wallet.id }}
+          onClose={close}
+        />
+      )),
   },
   {
     key: "r",
