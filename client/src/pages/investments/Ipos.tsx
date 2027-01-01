@@ -1,38 +1,26 @@
-import { useState } from "react";
 import { api } from "../../api";
-import { FormDialog } from "../../components/Dialog";
-import { actionsHeading, Empty, Loaded, Section, Table, Tag } from "../../components/Display";
+import { ConfirmDialog, confirmDelete, FormDialog, showDialog } from "../../components/Dialog";
+import { Loaded, Note, Tag } from "../../components/Display";
 import { AccountField, DateField, NumberField, Segments, TextField } from "../../components/Fields";
+import { List, type Column, type RowAction } from "../../components/List";
 import {
+  formatAmount,
   formatDate,
   formatMoney,
   formatNumber,
-  formatPrice,
   parseDecimal,
   parseWhole,
   today,
 } from "../../format";
 import { useApi, useForm } from "../../hooks";
+import { useCommands } from "../../keyboard";
 import type { Account, Ipo } from "../../types";
-
-const headings = [
-  { label: "Company" },
-  { label: "Applied" },
-  { label: "Shares", numeric: true },
-  { label: "Price", numeric: true },
-  { label: "Amount", numeric: true },
-  { label: "Account" },
-  { label: "Status" },
-  actionsHeading,
-];
 
 const statusLabels: Record<Ipo["status"], string> = {
   applied: "Money blocked",
   allotted: "Allotted",
   released: "Not allotted",
 };
-
-type Action = { type: "edit"; ipo?: Ipo } | { type: "result" | "undo"; ipo: Ipo };
 
 function IpoDialog({ ipo, onClose }: { ipo?: Ipo; onClose: () => void }) {
   const accounts = useApi<Account[]>("/accounts");
@@ -62,19 +50,12 @@ function IpoDialog({ ipo, onClose }: { ipo?: Ipo; onClose: () => void }) {
       title={ipo ? "Edit IPO application" : "Add IPO application"}
       onClose={onClose}
       onSubmit={save}
-      onDelete={ipo && (() => api.remove(`/ipos/${ipo.id}`))}
-      deleteQuestion="Delete this application?"
     >
       <TextField
         label="Company"
         value={values.name}
         required
         onChange={(name) => set("name", name)}
-      />
-      <DateField
-        label="Applied on"
-        value={values.appliedOn}
-        onChange={(appliedOn) => set("appliedOn", appliedOn)}
       />
       <NumberField
         label="Shares applied for"
@@ -94,6 +75,11 @@ function IpoDialog({ ipo, onClose }: { ipo?: Ipo; onClose: () => void }) {
         value={values.accountId}
         accounts={accounts.data ?? []}
         onChange={(accountId) => set("accountId", accountId)}
+      />
+      <DateField
+        label="Applied on"
+        value={values.appliedOn}
+        onChange={(appliedOn) => set("appliedOn", appliedOn)}
       />
       <TextField label="Note" value={values.note} onChange={(note) => set("note", note)} />
     </FormDialog>
@@ -159,97 +145,91 @@ function ResultDialog({ ipo, onClose }: { ipo: Ipo; onClose: () => void }) {
   );
 }
 
+function UndoDialog({ ipo, onClose }: { ipo: Ipo; onClose: () => void }) {
+  return (
+    <ConfirmDialog
+      title={`Undo the result for ${ipo.name}`}
+      confirmLabel="Undo result"
+      done="Result undone."
+      onClose={onClose}
+      onConfirm={() => api.post(`/ipos/${ipo.id}/reopen`)}
+    >
+      The application goes back to waiting, with {formatMoney(ipo.amount)} blocked.
+      {ipo.status === "allotted" &&
+        " The allotted shares are removed from your stocks and their cost goes back to the account."}
+    </ConfirmDialog>
+  );
+}
+
+function allotmentOf(ipo: Ipo): string {
+  if (!ipo.allottedQuantity || ipo.allottedAmount === null) return "–";
+  return `${formatNumber(ipo.allottedQuantity)} for ${formatAmount(ipo.allottedAmount)}`;
+}
+
+const columns: Column<Ipo>[] = [
+  { label: "Company", cell: (ipo) => ipo.name },
+  { label: "Applied", cell: (ipo) => formatDate(ipo.appliedOn) },
+  { label: "Shares", end: true, cell: (ipo) => formatNumber(ipo.quantity) },
+  { label: "Price", end: true, cell: (ipo) => formatNumber(ipo.price) },
+  { label: "Amount", end: true, cell: (ipo) => formatAmount(ipo.amount) },
+  { label: "Account", cell: (ipo) => ipo.accountName },
+  { label: "Status", cell: (ipo) => <Tag>{statusLabels[ipo.status]}</Tag> },
+  { label: "Allotted", end: true, cell: allotmentOf },
+  { label: "Note", cell: (ipo) => <Note text={ipo.note} /> },
+];
+
+const isWaiting = (ipo: Ipo) => ipo.status === "applied";
+
+const actions: RowAction<Ipo>[] = [
+  {
+    key: "Enter",
+    label: "Record result",
+    when: isWaiting,
+    run: (ipo) => showDialog((close) => <ResultDialog ipo={ipo} onClose={close} />),
+  },
+  {
+    key: "e",
+    label: "Edit",
+    when: isWaiting,
+    run: (ipo) => showDialog((close) => <IpoDialog ipo={ipo} onClose={close} />),
+  },
+  {
+    key: "u",
+    label: "Undo result",
+    when: (ipo) => !isWaiting(ipo),
+    run: (ipo) => showDialog((close) => <UndoDialog ipo={ipo} onClose={close} />),
+  },
+  {
+    key: "Delete",
+    label: "Delete",
+    when: isWaiting,
+    run: (ipo) =>
+      confirmDelete("Delete application", `Delete the ${ipo.name} application?`, `/ipos/${ipo.id}`),
+  },
+];
+
 export function IposTab() {
   const ipos = useApi<Ipo[]>("/ipos");
-  const [action, setAction] = useState<Action>();
-  const close = () => setAction(undefined);
+  useCommands("page", [
+    {
+      key: "a",
+      label: "Add application",
+      run: () => showDialog((close) => <IpoDialog onClose={close} />),
+    },
+  ]);
 
   return (
-    <>
-      <Section
-        title="IPO applications"
-        action={
-          <button type="button" className="button" onClick={() => setAction({ type: "edit" })}>
-            Add application
-          </button>
-        }
-      >
-        <Loaded from={ipos}>
-          {(data) =>
-            data.length === 0 ? (
-              <Empty>No IPO applications yet.</Empty>
-            ) : (
-              <Table headings={headings}>
-                {data.map((ipo) => (
-                  <tr key={ipo.id}>
-                    <td>
-                      {ipo.name}
-                      {ipo.note && <span className="sub">{ipo.note}</span>}
-                    </td>
-                    <td className="nowrap">{formatDate(ipo.appliedOn)}</td>
-                    <td className="number">{formatNumber(ipo.quantity)}</td>
-                    <td className="number">{formatPrice(ipo.price)}</td>
-                    <td className="number">{formatMoney(ipo.amount)}</td>
-                    <td>{ipo.accountName}</td>
-                    <td>
-                      <Tag>{statusLabels[ipo.status]}</Tag>
-                      {ipo.allottedQuantity && ipo.allottedAmount !== null && (
-                        <span className="sub">
-                          {formatNumber(ipo.allottedQuantity)} for {formatMoney(ipo.allottedAmount)}
-                        </span>
-                      )}
-                    </td>
-                    <td className="row-actions">
-                      {ipo.status === "applied" ? (
-                        <>
-                          <button
-                            type="button"
-                            className="link"
-                            onClick={() => setAction({ type: "result", ipo })}
-                          >
-                            Record result
-                          </button>
-                          <button
-                            type="button"
-                            className="link"
-                            onClick={() => setAction({ type: "edit", ipo })}
-                          >
-                            Edit
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          className="link"
-                          onClick={() => setAction({ type: "undo", ipo })}
-                        >
-                          Undo result
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </Table>
-            )
-          }
-        </Loaded>
-      </Section>
-      {action?.type === "edit" && <IpoDialog ipo={action.ipo} onClose={close} />}
-      {action?.type === "result" && <ResultDialog ipo={action.ipo} onClose={close} />}
-      {action?.type === "undo" && (
-        <FormDialog
-          title={`Undo the result for ${action.ipo.name}?`}
-          submitLabel="Undo result"
-          onClose={close}
-          onSubmit={() => api.post(`/ipos/${action.ipo.id}/reopen`)}
-        >
-          <p>
-            The application goes back to waiting, with {formatMoney(action.ipo.amount)} blocked.
-            {action.ipo.status === "allotted" &&
-              " The allotted shares are removed from your stocks and their cost goes back to the account."}
-          </p>
-        </FormDialog>
+    <Loaded from={ipos}>
+      {(data) => (
+        <List
+          title="IPO applications"
+          columns={columns}
+          rows={data}
+          rowKey={(ipo) => ipo.id}
+          actions={actions}
+          empty="No IPO applications yet. Press A to add one."
+        />
       )}
-    </>
+    </Loaded>
   );
 }

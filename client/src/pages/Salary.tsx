@@ -1,19 +1,12 @@
-import { useState } from "react";
 import { api } from "../api";
-import { FormDialog } from "../components/Dialog";
-import { actionsHeading, Empty, Loaded, PageHeader, Table, Tag } from "../components/Display";
+import { confirmDelete, FormDialog, showDialog } from "../components/Dialog";
+import { Loaded, Tag } from "../components/Display";
 import { AccountField, DateField, NumberField } from "../components/Fields";
-import { formatDate, formatMoney, moneyToText, parseMoney, parseWhole, today } from "../format";
+import { List } from "../components/List";
+import { formatAmount, formatDate, moneyToText, parseMoney, parseWhole, today } from "../format";
 import { useApi, useForm } from "../hooks";
+import { useCommands } from "../keyboard";
 import type { Account, Salary } from "../types";
-
-const headings = [
-  { label: "From" },
-  { label: "Monthly amount", numeric: true },
-  { label: "Payday", numeric: true },
-  { label: "Account" },
-  actionsHeading,
-];
 
 function SalaryDialog({ current, onClose }: { current?: Salary; onClose: () => void }) {
   const accounts = useApi<Account[]>("/accounts");
@@ -68,67 +61,61 @@ function SalaryDialog({ current, onClose }: { current?: Salary; onClose: () => v
 
 export function SalaryPage() {
   const salaries = useApi<Salary[]>("/salaries");
-  const [changing, setChanging] = useState(false);
-  const [removing, setRemoving] = useState<Salary>();
   const current = salaries.data?.find((salary) => salary.effectiveFrom <= today());
 
+  useCommands(
+    "page",
+    salaries.data
+      ? [
+          {
+            key: "a",
+            label: current ? "Change salary" : "Set salary",
+            run: () => showDialog((close) => <SalaryDialog current={current} onClose={close} />),
+          },
+        ]
+      : [],
+  );
+
   return (
-    <>
-      <PageHeader title="Salary">
-        {salaries.data && (
-          <button type="button" className="button" onClick={() => setChanging(true)}>
-            {current ? "Change salary" : "Set salary"}
-          </button>
-        )}
-      </PageHeader>
-      <section className="card">
-        <p className="hint">
-          Your salary is added to Transactions on payday. If one month is different, edit that
-          month's transaction.
-        </p>
-        <Loaded from={salaries}>
-          {(data) =>
-            data.length === 0 ? (
-              <Empty>No salary set yet.</Empty>
-            ) : (
-              <Table headings={headings}>
-                {data.map((salary) => (
-                  <tr key={salary.id}>
-                    <td>
-                      {formatDate(salary.effectiveFrom)}{" "}
-                      {salary === current && <Tag>Current</Tag>}
-                    </td>
-                    <td className="number">
-                      {salary.amount === 0 ? "Stopped" : formatMoney(salary.amount)}
-                    </td>
-                    <td className="number">{salary.payday}</td>
-                    <td>{salary.accountName}</td>
-                    <td className="row-actions">
-                      <button type="button" className="link" onClick={() => setRemoving(salary)}>
-                        Delete
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </Table>
-            )
-          }
-        </Loaded>
-      </section>
-      {changing && <SalaryDialog current={current} onClose={() => setChanging(false)} />}
-      {removing && (
-        <FormDialog
-          title="Delete this salary entry?"
-          submitLabel="Delete"
-          onClose={() => setRemoving(undefined)}
-          onSubmit={() => api.remove(`/salaries/${removing.id}`)}
-        >
-          <p>
-            Months already recorded stay as they are. Later months use the entry before this one, if
-            there is one.
-          </p>
-        </FormDialog>
+    <Loaded from={salaries}>
+      {(data) => (
+        <List
+          title="Salary"
+          columns={[
+            {
+              label: "From",
+              cell: (salary) => (
+                <>
+                  {formatDate(salary.effectiveFrom)} {salary === current && <Tag>Current</Tag>}
+                </>
+              ),
+            },
+            { label: "Credited to", cell: (salary) => salary.accountName },
+            { label: "Payday", end: true, cell: (salary) => salary.payday },
+            {
+              label: "Monthly amount",
+              end: true,
+              cell: (salary) => (salary.amount === 0 ? "Stopped" : formatAmount(salary.amount)),
+            },
+          ]}
+          rows={data}
+          rowKey={(salary) => salary.id}
+          actions={[
+            {
+              key: "Delete",
+              label: "Delete",
+              run: (salary) =>
+                confirmDelete(
+                  "Delete salary entry",
+                  `Delete the entry from ${formatDate(salary.effectiveFrom)}? Months already recorded stay as they are. Later months use the entry before this one, if there is one.`,
+                  `/salaries/${salary.id}`,
+                ),
+            },
+          ]}
+          empty="No salary set yet. Press A to set it."
+          foot="Added to Transactions on payday. If one month is different, edit that month's transaction."
+        />
       )}
-    </>
+    </Loaded>
   );
 }

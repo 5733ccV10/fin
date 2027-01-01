@@ -1,7 +1,6 @@
-import { useState } from "react";
 import { api } from "../../api";
-import { FormDialog } from "../../components/Dialog";
-import { actionsHeading, Empty, Gain, Loaded, Section, Table, Tag } from "../../components/Display";
+import { ConfirmDialog, confirmDelete, FormDialog, showDialog } from "../../components/Dialog";
+import { Gain, Loaded, Note, Tag } from "../../components/Display";
 import {
   AccountField,
   accountIdOf,
@@ -11,11 +10,11 @@ import {
   Segments,
   TextField,
 } from "../../components/Fields";
+import { List, type Column, type RowAction } from "../../components/List";
 import {
+  formatAmount,
   formatDate,
-  formatMoney,
   formatNumber,
-  formatPrice,
   moneyToText,
   parseDecimal,
   parseOptionalMoney,
@@ -23,39 +22,11 @@ import {
   today,
 } from "../../format";
 import { useApi, useForm } from "../../hooks";
+import { useCommands } from "../../keyboard";
 import type { Account, OptionPosition } from "../../types";
 
-const openHeadings = [
-  { label: "Position" },
-  { label: "Expiry" },
-  { label: "Quantity", numeric: true },
-  { label: "Opened at", numeric: true },
-  { label: "Latest premium", numeric: true },
-  { label: "Value", numeric: true },
-  { label: "Profit or loss", numeric: true },
-  actionsHeading,
-];
-
-const closedHeadings = [
-  { label: "Position" },
-  { label: "Closed" },
-  { label: "Quantity", numeric: true },
-  { label: "Opened at", numeric: true },
-  { label: "Closed at", numeric: true },
-  { label: "Result", numeric: true },
-  actionsHeading,
-];
-
-type Action =
-  | { type: "edit"; option?: OptionPosition }
-  | { type: "price" | "close" | "reopen"; option: OptionPosition };
-
 function titleOf(option: OptionPosition): string {
-  return `${option.underlying} ${formatNumber(option.strike)} ${option.optionType === "call" ? "call" : "put"}`;
-}
-
-function sideOf(option: OptionPosition): string {
-  return option.side === "bought" ? "Bought" : "Sold";
+  return `${option.underlying} ${formatNumber(option.strike)} ${option.optionType}`;
 }
 
 function startingAccount(option?: OptionPosition): string {
@@ -103,8 +74,6 @@ function OptionDialog({ option, onClose }: { option?: OptionPosition; onClose: (
       title={option ? "Edit option position" : "Add option position"}
       onClose={onClose}
       onSubmit={save}
-      onDelete={option && (() => api.remove(`/options/${option.id}`))}
-      deleteQuestion="Delete this position? The account balance will change."
     >
       <Segments
         label="Side"
@@ -147,29 +116,30 @@ function OptionDialog({ option, onClose }: { option?: OptionPosition; onClose: (
         onChange={(lotSize) => set("lotSize", lotSize)}
       />
       <NumberField label="Lots" value={values.lots} onChange={(lots) => set("lots", lots)} />
-      <DateField
-        label="Opened on"
-        value={values.openedOn}
-        onChange={(openedOn) => set("openedOn", openedOn)}
-      />
       <NumberField
         label="Premium per share (₹)"
         value={values.openPremium}
         onChange={(openPremium) => set("openPremium", openPremium)}
       />
       <NumberField
-        label="Brokerage, taxes and charges (₹)"
+        label="Charges (₹)"
+        hint="Brokerage and taxes. Leave empty if there were none."
         value={values.openCharges}
         required={false}
         placeholder="0.00"
         onChange={(openCharges) => set("openCharges", openCharges)}
       />
       <AccountField
-        hint="If the account's opening balance already accounts for this, choose the last option."
+        hint="If the opening balance already accounts for this, choose the last option."
         value={values.accountId}
         accounts={accounts.data ?? []}
         allowNone="Don't change any balance"
         onChange={(accountId) => set("accountId", accountId)}
+      />
+      <DateField
+        label="Opened on"
+        value={values.openedOn}
+        onChange={(openedOn) => set("openedOn", openedOn)}
       />
       <TextField label="Note" value={values.note} onChange={(note) => set("note", note)} />
     </FormDialog>
@@ -213,6 +183,7 @@ function CloseDialog({ option, onClose }: { option: OptionPosition; onClose: () 
     <FormDialog
       title={`Close ${titleOf(option)}`}
       submitLabel="Close position"
+      done="Position closed."
       onClose={onClose}
       onSubmit={() =>
         api.post(`/options/${option.id}/close`, {
@@ -234,13 +205,14 @@ function CloseDialog({ option, onClose }: { option: OptionPosition; onClose: () 
       />
       <DateField label="Date" value={values.date} onChange={(date) => set("date", date)} />
       <NumberField
-        label={atExpiry ? "Settlement value per share (₹)" : "Premium per share (₹)"}
+        label={atExpiry ? "Settled at, per share (₹)" : "Premium per share (₹)"}
         hint={atExpiry ? "Use 0 if it expired worthless." : undefined}
         value={values.premium}
         onChange={(premium) => set("premium", premium)}
       />
       <NumberField
-        label="Brokerage, taxes and charges (₹)"
+        label="Charges (₹)"
+        hint="Brokerage and taxes. Leave empty if there were none."
         value={values.charges}
         required={false}
         placeholder="0.00"
@@ -250,128 +222,145 @@ function CloseDialog({ option, onClose }: { option: OptionPosition; onClose: () 
   );
 }
 
-function PositionCell({ option }: { option: OptionPosition }) {
+function ReopenDialog({ option, onClose }: { option: OptionPosition; onClose: () => void }) {
   return (
-    <td>
-      {titleOf(option)}
-      <span className="sub">
-        {sideOf(option)}
-        {option.note && `, ${option.note}`}
-      </span>
-    </td>
+    <ConfirmDialog
+      title={`Reopen ${titleOf(option)}`}
+      confirmLabel="Reopen"
+      done="Position reopened."
+      onClose={onClose}
+      onConfirm={() => api.post(`/options/${option.id}/reopen`)}
+    >
+      The closing details are removed and the account balance changes back.
+    </ConfirmDialog>
   );
 }
 
+const position: Column<OptionPosition>[] = [
+  { label: "Position", cell: titleOf },
+  { label: "Side", cell: (option) => (option.side === "bought" ? "Bought" : "Sold") },
+];
+
+const quantity: Column<OptionPosition>[] = [
+  { label: "Lots", end: true, cell: (option) => `${option.lots} × ${option.lotSize}` },
+  { label: "Opened at", end: true, cell: (option) => formatNumber(option.openPremium) },
+];
+
+const note: Column<OptionPosition> = {
+  label: "Note",
+  cell: (option) => <Note text={option.note} />,
+};
+
+const openColumns: Column<OptionPosition>[] = [
+  ...position,
+  {
+    label: "Expiry",
+    cell: (option) => (
+      <>
+        {formatDate(option.expiry)} {option.expiry <= today() && <Tag>Expired</Tag>}
+      </>
+    ),
+  },
+  ...quantity,
+  {
+    label: "Latest premium",
+    end: true,
+    cell: (option) => (option.price ? formatNumber(option.price) : "–"),
+  },
+  { label: "As of", cell: (option) => (option.priceDate ? formatDate(option.priceDate) : "–") },
+  { label: "Value", end: true, cell: (option) => formatAmount(option.value) },
+  { label: "Profit or loss", end: true, cell: (option) => <Gain paise={option.profit} /> },
+  note,
+];
+
+const closedColumns: Column<OptionPosition>[] = [
+  ...position,
+  { label: "Closed", cell: (option) => (option.closedOn ? formatDate(option.closedOn) : "–") },
+  { label: "How", cell: (option) => (option.outcome === "expired" ? "Expired" : "Squared off") },
+  ...quantity,
+  {
+    label: "Closed at",
+    end: true,
+    cell: (option) => (option.closePremium ? formatNumber(option.closePremium) : "–"),
+  },
+  { label: "Result", end: true, cell: (option) => <Gain paise={option.profit} /> },
+  note,
+];
+
+const edit: RowAction<OptionPosition> = {
+  key: "Enter",
+  label: "Edit",
+  run: (option) => showDialog((close) => <OptionDialog option={option} onClose={close} />),
+};
+
+const remove: RowAction<OptionPosition> = {
+  key: "Delete",
+  label: "Delete",
+  run: (option) =>
+    confirmDelete(
+      "Delete position",
+      `Delete ${titleOf(option)}? The account balance will change.`,
+      `/options/${option.id}`,
+    ),
+};
+
+const openActions: RowAction<OptionPosition>[] = [
+  edit,
+  {
+    key: "u",
+    label: "Update premium",
+    run: (option) => showDialog((close) => <PriceDialog option={option} onClose={close} />),
+  },
+  {
+    key: "c",
+    label: "Close position",
+    run: (option) => showDialog((close) => <CloseDialog option={option} onClose={close} />),
+  },
+  remove,
+];
+
+const closedActions: RowAction<OptionPosition>[] = [
+  edit,
+  {
+    key: "r",
+    label: "Reopen",
+    run: (option) => showDialog((close) => <ReopenDialog option={option} onClose={close} />),
+  },
+  remove,
+];
+
 export function OptionsTab() {
   const options = useApi<OptionPosition[]>("/options");
-  const [action, setAction] = useState<Action>();
-  const close = () => setAction(undefined);
-
-  const button = (label: string, next: Action) => (
-    <button type="button" className="link" onClick={() => setAction(next)}>
-      {label}
-    </button>
-  );
+  useCommands("page", [
+    {
+      key: "a",
+      label: "Add position",
+      run: () => showDialog((close) => <OptionDialog onClose={close} />),
+    },
+  ]);
 
   return (
-    <>
-      <Loaded from={options}>
-        {(data) => {
-          const open = data.filter((option) => option.closedOn === null);
-          const closed = data.filter((option) => option.closedOn !== null);
-          return (
-            <>
-              <Section
-                title="Open positions"
-                action={
-                  <button type="button" className="button" onClick={() => setAction({ type: "edit" })}>
-                    Add position
-                  </button>
-                }
-              >
-                {open.length === 0 ? (
-                  <Empty>No open positions.</Empty>
-                ) : (
-                  <Table headings={openHeadings}>
-                    {open.map((option) => (
-                      <tr key={option.id}>
-                        <PositionCell option={option} />
-                        <td className="nowrap">
-                          {formatDate(option.expiry)} {option.expiry <= today() && <Tag>Expired</Tag>}
-                        </td>
-                        <td className="number">
-                          {formatNumber(option.quantity)}
-                          <span className="sub">
-                            {option.lots} × {option.lotSize}
-                          </span>
-                        </td>
-                        <td className="number">{formatPrice(option.openPremium)}</td>
-                        <td className="number">
-                          {option.price ? formatPrice(option.price) : "–"}
-                          {option.priceDate && (
-                            <span className="sub">{formatDate(option.priceDate)}</span>
-                          )}
-                        </td>
-                        <td className="number">{formatMoney(option.value)}</td>
-                        <td className="number">
-                          <Gain paise={option.profit} />
-                        </td>
-                        <td className="row-actions">
-                          {button("Update premium", { type: "price", option })}
-                          {button("Close", { type: "close", option })}
-                          {button("Edit", { type: "edit", option })}
-                        </td>
-                      </tr>
-                    ))}
-                  </Table>
-                )}
-              </Section>
-              {closed.length > 0 && (
-                <Section title="Closed positions">
-                  <Table headings={closedHeadings}>
-                    {closed.map((option) => (
-                      <tr key={option.id}>
-                        <PositionCell option={option} />
-                        <td className="nowrap">
-                          {option.closedOn && formatDate(option.closedOn)}
-                          <span className="sub">
-                            {option.outcome === "expired" ? "Expired" : "Squared off"}
-                          </span>
-                        </td>
-                        <td className="number">{formatNumber(option.quantity)}</td>
-                        <td className="number">{formatPrice(option.openPremium)}</td>
-                        <td className="number">
-                          {option.closePremium ? formatPrice(option.closePremium) : "–"}
-                        </td>
-                        <td className="number">
-                          <Gain paise={option.profit} />
-                        </td>
-                        <td className="row-actions">
-                          {button("Reopen", { type: "reopen", option })}
-                          {button("Edit", { type: "edit", option })}
-                        </td>
-                      </tr>
-                    ))}
-                  </Table>
-                </Section>
-              )}
-            </>
-          );
-        }}
-      </Loaded>
-      {action?.type === "edit" && <OptionDialog option={action.option} onClose={close} />}
-      {action?.type === "price" && <PriceDialog option={action.option} onClose={close} />}
-      {action?.type === "close" && <CloseDialog option={action.option} onClose={close} />}
-      {action?.type === "reopen" && (
-        <FormDialog
-          title={`Reopen ${titleOf(action.option)}?`}
-          submitLabel="Reopen"
-          onClose={close}
-          onSubmit={() => api.post(`/options/${action.option.id}/reopen`)}
-        >
-          <p>The closing details are removed and the account balance changes back.</p>
-        </FormDialog>
+    <Loaded from={options}>
+      {(data) => (
+        <>
+          <List
+            title="Open positions"
+            columns={openColumns}
+            rows={data.filter((option) => option.closedOn === null)}
+            rowKey={(option) => option.id}
+            actions={openActions}
+            empty="No open positions. Press A to add one."
+          />
+          <List
+            title="Closed positions"
+            columns={closedColumns}
+            rows={data.filter((option) => option.closedOn !== null)}
+            rowKey={(option) => option.id}
+            actions={closedActions}
+            empty="No closed positions."
+          />
+        </>
       )}
-    </>
+    </Loaded>
   );
 }

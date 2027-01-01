@@ -69,11 +69,9 @@ export function TransactionDialog({
 
   return (
     <FormDialog
-      title={transaction ? "Edit transaction" : "Add transaction"}
+      title={transaction ? "Edit transaction" : "New transaction"}
       onClose={onClose}
       onSubmit={save}
-      onDelete={transaction && (() => api.remove(`/transactions/${transaction.id}`))}
-      deleteQuestion="Delete this transaction? The account balance will change."
     >
       <Segments
         label="Type"
@@ -97,22 +95,7 @@ export function TransactionDialog({
         value={values.amount}
         onChange={(amount) => set("amount", amount)}
       />
-      <DateField label="Date" value={values.date} onChange={(date) => set("date", date)} />
-      <AccountField
-        label={isTransfer ? "From" : "Account"}
-        value={values.accountId}
-        accounts={accounts.data ?? []}
-        onChange={(accountId) => set("accountId", accountId)}
-      />
-      {isTransfer ? (
-        <AccountField
-          label="To"
-          hint="To pay a credit card bill, choose the card here."
-          value={values.toAccountId}
-          accounts={accounts.data ?? []}
-          onChange={(toAccountId) => set("toAccountId", toAccountId)}
-        />
-      ) : (
+      {!isTransfer && (
         <CategoryField
           value={values.categoryId}
           kind={values.kind === "income" ? "income" : "expense"}
@@ -120,6 +103,22 @@ export function TransactionDialog({
           onChange={(categoryId) => set("categoryId", categoryId)}
         />
       )}
+      <AccountField
+        label={isTransfer ? "From" : "Account"}
+        value={values.accountId}
+        accounts={accounts.data ?? []}
+        onChange={(accountId) => set("accountId", accountId)}
+      />
+      {isTransfer && (
+        <AccountField
+          label="To"
+          hint="To pay a credit card bill, choose the card here."
+          value={values.toAccountId}
+          accounts={accounts.data ?? []}
+          onChange={(toAccountId) => set("toAccountId", toAccountId)}
+        />
+      )}
+      <DateField label="Date" value={values.date} onChange={(date) => set("date", date)} />
       <TextField label="Note" value={values.note} onChange={(note) => set("note", note)} />
     </FormDialog>
   );

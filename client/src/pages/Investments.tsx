@@ -1,45 +1,44 @@
-import { PageHeader } from "../components/Display";
+import type { ReactNode } from "react";
+import { navigate } from "../hooks";
+import { useCommands } from "../keyboard";
 import { HoldingsTab } from "./investments/Holdings";
 import { IposTab } from "./investments/Ipos";
 import { OptionsTab } from "./investments/Options";
 import { SipsTab } from "./investments/Sips";
 
-const tabs = [
-  { path: "", label: "Stocks and funds" },
-  { path: "sips", label: "SIPs" },
-  { path: "ipos", label: "IPOs" },
-  { path: "options", label: "Options" },
+const tabs: { address: string; tab: string; label: string; content: ReactNode }[] = [
+  { address: "investments", tab: "", label: "Stocks and funds", content: <HoldingsTab /> },
+  { address: "investments/sips", tab: "sips", label: "SIPs", content: <SipsTab /> },
+  { address: "investments/ipos", tab: "ipos", label: "IPOs", content: <IposTab /> },
+  { address: "investments/options", tab: "options", label: "Options", content: <OptionsTab /> },
 ];
 
-function Tab({ tab }: { tab: string }) {
-  switch (tab) {
-    case "sips":
-      return <SipsTab />;
-    case "ipos":
-      return <IposTab />;
-    case "options":
-      return <OptionsTab />;
-    default:
-      return <HoldingsTab />;
-  }
-}
-
 export function InvestmentsPage({ tab }: { tab: string }) {
+  const current = Math.max(0, tabs.findIndex((candidate) => candidate.tab === tab));
+  const turn = (step: number) => {
+    const next = tabs[(current + step + tabs.length) % tabs.length];
+    if (next) navigate(next.address);
+  };
+  useCommands("page", [
+    { key: "[", label: "Previous tab", run: () => turn(-1) },
+    { key: "]", label: "Next tab", run: () => turn(1) },
+  ]);
+
   return (
     <>
-      <PageHeader title="Investments" />
       <nav className="tabs" aria-label="Investments">
-        {tabs.map(({ path, label }) => (
+        {tabs.map(({ address, label }, index) => (
           <a
-            key={path}
-            href={path ? `#/investments/${path}` : "#/investments"}
-            aria-current={path === tab ? "page" : undefined}
+            key={address}
+            href={`#/${address}`}
+            aria-current={index === current ? "page" : undefined}
+            onMouseDown={(event) => event.preventDefault()}
           >
             {label}
           </a>
         ))}
       </nav>
-      <Tab tab={tab} />
+      {tabs[current]?.content}
     </>
   );
 }

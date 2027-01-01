@@ -1,25 +1,24 @@
-import { useState } from "react";
 import { api } from "../api";
-import { FormDialog } from "../components/Dialog";
-import { actionsHeading, Empty, Loaded, PageHeader, Table, Tag } from "../components/Display";
-import { DateField, NumberField, SelectField, TextField, type Choice } from "../components/Fields";
-import { formatMoney, moneyToText, parseMoney, today } from "../format";
-import { useApi, useForm } from "../hooks";
+import { confirmDelete, FormDialog, showDialog } from "../components/Dialog";
+import { Loaded, Tag } from "../components/Display";
+import {
+  ArchivedField,
+  DateField,
+  NumberField,
+  SelectField,
+  TextField,
+  type Choice,
+} from "../components/Fields";
+import { List, type Column, type RowAction } from "../components/List";
+import { formatAmount, formatMoney, moneyToText, parseMoney, today } from "../format";
+import { navigate, useApi, useForm } from "../hooks";
+import { useCommands } from "../keyboard";
 import type { Account, AccountKind } from "../types";
 
 const kinds: Choice<AccountKind>[] = [
   { value: "bank", label: "Bank account" },
   { value: "cash", label: "Cash" },
   { value: "credit_card", label: "Credit card" },
-];
-
-const headings = [
-  { label: "Account" },
-  { label: "Type" },
-  { label: "Balance", numeric: true },
-  { label: "Blocked for IPOs", numeric: true },
-  { label: "Available", numeric: true },
-  actionsHeading,
 ];
 
 function flipForCard(kind: AccountKind, paise: number): number {
@@ -53,13 +52,7 @@ function AccountDialog({ account, onClose }: { account?: Account; onClose: () =>
   };
 
   return (
-    <FormDialog
-      title={account ? "Edit account" : "Add account"}
-      onClose={onClose}
-      onSubmit={save}
-      onDelete={account && (() => api.remove(`/accounts/${account.id}`))}
-      deleteQuestion="Delete this account? This only works if nothing uses it."
-    >
+    <FormDialog title={account ? "Edit account" : "Add account"} onClose={onClose} onSubmit={save}>
       <TextField
         label="Name"
         value={values.name}
@@ -79,19 +72,16 @@ function AccountDialog({ account, onClose }: { account?: Account; onClose: () =>
         onChange={(openingDate) => set("openingDate", openingDate)}
       />
       <NumberField
-        label={isCard ? "Amount owed at the start of that day (₹)" : "Balance at the start of that day (₹)"}
+        label={isCard ? "Owed that morning (₹)" : "Balance that morning (₹)"}
+        hint="At the start of that day, before any transactions."
         value={values.openingBalance}
         onChange={(openingBalance) => set("openingBalance", openingBalance)}
       />
       {account && (
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={values.archived}
-            onChange={(event) => set("archived", event.target.checked)}
-          />
-          Archived (hidden when adding transactions)
-        </label>
+        <ArchivedField
+          value={values.archived}
+          onChange={(archived) => set("archived", archived)}
+        />
       )}
     </FormDialog>
   );
@@ -104,6 +94,7 @@ function ReconcileDialog({ account, onClose }: { account: Account; onClose: () =
   return (
     <FormDialog
       title={`Reconcile ${account.name}`}
+      done={`${account.name} reconciled.`}
       onClose={onClose}
       onSubmit={() =>
         api.post(`/accounts/${account.id}/reconcile`, {
@@ -111,13 +102,13 @@ function ReconcileDialog({ account, onClose }: { account: Account; onClose: () =
         })
       }
     >
-      <p>
+      <p className="hint">
         {isCard ? "Fin says you owe " : "Fin says the balance is "}
         <strong>{formatMoney(flipForCard(account.kind, account.balance))}</strong>. Any difference is
         recorded today as an adjustment.
       </p>
       <NumberField
-        label={isCard ? "Amount you actually owe (₹)" : "Actual balance (₹)"}
+        label={isCard ? "You really owe (₹)" : "Real balance (₹)"}
         value={values.balance}
         onChange={(balance) => set("balance", balance)}
       />
@@ -125,70 +116,83 @@ function ReconcileDialog({ account, onClose }: { account: Account; onClose: () =
   );
 }
 
+const columns: Column<Account>[] = [
+  {
+    label: "Account",
+    cell: (account) => (
+      <>
+        {account.name} {account.archived && <Tag>Archived</Tag>}
+      </>
+    ),
+  },
+  { label: "Type", cell: (account) => kinds.find((kind) => kind.value === account.kind)?.label },
+  { label: "Balance", end: true, cell: (account) => formatAmount(account.balance) },
+  {
+    label: "Blocked for IPOs",
+    end: true,
+    cell: (account) => (account.blocked > 0 ? formatAmount(account.blocked) : "–"),
+  },
+  {
+    label: "Available",
+    end: true,
+    cell: (account) =>
+      account.kind === "credit_card" ? "–" : formatAmount(account.balance - account.blocked),
+  },
+];
+
+const actions: RowAction<Account>[] = [
+  {
+    key: "Enter",
+    label: "Transactions",
+    run: (account) => navigate(`transactions?accountId=${account.id}`),
+  },
+  {
+    key: "e",
+    label: "Edit",
+    run: (account) =>
+      showDialog((close) => <AccountDialog account={account} onClose={close} />),
+  },
+  {
+    key: "r",
+    label: "Reconcile",
+    when: (account) => !account.archived,
+    run: (account) =>
+      showDialog((close) => <ReconcileDialog account={account} onClose={close} />),
+  },
+  {
+    key: "Delete",
+    label: "Delete",
+    run: (account) =>
+      confirmDelete(
+        "Delete account",
+        `Delete ${account.name}? This only works if nothing uses it.`,
+        `/accounts/${account.id}`,
+      ),
+  },
+];
+
 export function AccountsPage() {
   const accounts = useApi<Account[]>("/accounts");
-  const [editing, setEditing] = useState<Account | "new">();
-  const [reconciling, setReconciling] = useState<Account>();
+  useCommands("page", [
+    {
+      key: "a",
+      label: "Add account",
+      run: () => showDialog((close) => <AccountDialog onClose={close} />),
+    },
+  ]);
 
   return (
-    <>
-      <PageHeader title="Accounts">
-        <button type="button" className="button" onClick={() => setEditing("new")}>
-          Add account
-        </button>
-      </PageHeader>
-      <section className="card">
-        <Loaded from={accounts}>
-          {(data) =>
-            data.length === 0 ? (
-              <Empty>Add your bank accounts, cash and credit cards here.</Empty>
-            ) : (
-              <Table headings={headings}>
-                {data.map((account) => (
-                  <tr key={account.id}>
-                    <td>
-                      {account.name} {account.archived && <Tag>Archived</Tag>}
-                    </td>
-                    <td>{kinds.find((kind) => kind.value === account.kind)?.label}</td>
-                    <td className="number">{formatMoney(account.balance)}</td>
-                    <td className="number">
-                      {account.blocked > 0 ? formatMoney(account.blocked) : "–"}
-                    </td>
-                    <td className="number">
-                      {account.kind === "credit_card"
-                        ? "–"
-                        : formatMoney(account.balance - account.blocked)}
-                    </td>
-                    <td className="row-actions">
-                      {!account.archived && (
-                        <button
-                          type="button"
-                          className="link"
-                          onClick={() => setReconciling(account)}
-                        >
-                          Reconcile
-                        </button>
-                      )}
-                      <button type="button" className="link" onClick={() => setEditing(account)}>
-                        Edit
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </Table>
-            )
-          }
-        </Loaded>
-      </section>
-      {editing && (
-        <AccountDialog
-          account={editing === "new" ? undefined : editing}
-          onClose={() => setEditing(undefined)}
+    <Loaded from={accounts}>
+      {(data) => (
+        <List
+          title="Accounts"
+          columns={columns}
+          rows={data}
+          rowKey={(account) => account.id}
+          actions={actions}
+          empty="Press A to add a bank account, cash or a credit card."
         />
       )}
-      {reconciling && (
-        <ReconcileDialog account={reconciling} onClose={() => setReconciling(undefined)} />
-      )}
-    </>
+    </Loaded>
   );
 }
