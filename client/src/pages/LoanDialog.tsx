@@ -10,6 +10,7 @@ import {
   sourceOf,
   SuggestField,
   TextField,
+  walletsOf,
   type Choice,
 } from "../components/Fields";
 import { formatMoney, moneyToText, parseMoney, today } from "../format";
@@ -102,7 +103,7 @@ export function LoanDialog({
         hint="If the opening balance already accounts for this, choose the last option."
         value={values.source}
         accounts={accounts.data}
-        wallets={wallets.data}
+        wallets={walletsOf("cash", wallets.data)}
         allowNone="Don't change any balance"
         onChange={(source) => set("source", source)}
       />

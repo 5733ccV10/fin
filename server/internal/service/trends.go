@@ -87,13 +87,13 @@ CROSS JOIN LATERAL (
   JOIN instruments i ON i.id = owned.instrument_id
   CROSS JOIN LATERAL (
     SELECT price FROM (
-      SELECT date, price, 1 AS entered, 0 AS id FROM prices
+      SELECT date, price, false AS opening, 1 AS entered, 0 AS id FROM prices
       WHERE instrument_id = owned.instrument_id AND date <= m.day
       UNION ALL
-      SELECT date, price, 0 AS entered, id FROM trades
+      SELECT date, price, opening, 0 AS entered, id FROM trades
       WHERE instrument_id = owned.instrument_id AND date <= m.day AND price > 0 AND deleted_at IS NULL
     ) known
-    ORDER BY date DESC, entered DESC, id DESC
+    ORDER BY opening, date DESC, entered DESC, id DESC
     LIMIT 1
   ) latest
 ) held

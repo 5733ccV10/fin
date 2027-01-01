@@ -16,6 +16,7 @@ LEFT JOIN (
 ) e ON e.wallet_id = w.id`
 
 type WalletInput struct {
+	Kind           string     `json:"kind"`
 	Name           string     `json:"name"`
 	OpeningBalance int64      `json:"openingBalance"`
 	OpeningDate    model.Date `json:"openingDate"`
@@ -33,7 +34,10 @@ func (s *Service) Wallets() ([]WalletView, error) {
 }
 
 func (s *Service) CreateWallet(in WalletInput) error {
-	var wallet model.Wallet
+	if in.Kind != model.WalletCash && in.Kind != model.WalletBroker {
+		return invalid("Choose a cash or broker wallet.")
+	}
+	wallet := model.Wallet{Kind: in.Kind}
 	if err := s.fillWallet(&wallet, in); err != nil {
 		return err
 	}
@@ -45,6 +49,9 @@ func (s *Service) UpdateWallet(id int64, in WalletInput) error {
 		wallet, err := find[model.Wallet](tx.Clauses(forUpdate), id, "wallet")
 		if err != nil {
 			return err
+		}
+		if in.Kind != wallet.Kind {
+			return invalid("A wallet can't change between cash and broker. Add another one instead.")
 		}
 		if err := s.fillWallet(&wallet, in); err != nil {
 			return err
@@ -76,11 +83,12 @@ func (s *Service) DeleteWallet(id int64) error {
 }
 
 func (s *Service) ReconcileWallet(id int64, in ReconcileInput) error {
-	if err := checkCash("The balance", in.Balance); err != nil {
-		return err
-	}
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		if _, err := find[model.Wallet](tx.Clauses(forUpdate), id, "wallet"); err != nil {
+		wallet, err := find[model.Wallet](tx.Clauses(forUpdate), id, "wallet")
+		if err != nil {
+			return err
+		}
+		if err := checkWalletBalance(wallet.Kind, "The balance", in.Balance); err != nil {
 			return err
 		}
 		var view WalletView
@@ -96,7 +104,7 @@ func (s *Service) fillWallet(wallet *model.Wallet, in WalletInput) error {
 	if err != nil {
 		return err
 	}
-	if err := checkCash("The opening balance", in.OpeningBalance); err != nil {
+	if err := checkWalletBalance(wallet.Kind, "The opening balance", in.OpeningBalance); err != nil {
 		return err
 	}
 	if err := s.checkPastDate("The opening date", in.OpeningDate); err != nil {
@@ -108,8 +116,8 @@ func (s *Service) fillWallet(wallet *model.Wallet, in WalletInput) error {
 	return nil
 }
 
-func checkCash(label string, amount int64) error {
-	if amount < 0 {
+func checkWalletBalance(kind, label string, amount int64) error {
+	if kind == model.WalletCash && amount < 0 {
 		return invalid("%s can't be negative.", label)
 	}
 	return checkRange(label, amount)

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { dateToText, formatMoney, readDate, shiftDate, today } from "../format";
-import type { Account, Card, Category, CategoryKind, Wallet } from "../types";
+import type { Account, Card, Category, CategoryKind, Wallet, WalletKind } from "../types";
 
 type FieldProps = {
   label: string;
@@ -249,14 +249,12 @@ export function AccountField({
   hint,
   value,
   accounts,
-  allowNone,
   onChange,
 }: {
   label?: string;
   hint?: string;
   value: string;
   accounts: Account[];
-  allowNone?: string;
   onChange: (value: string) => void;
 }) {
   const choices: Choice[] = accounts
@@ -265,9 +263,6 @@ export function AccountField({
       value: String(account.id),
       label: `${account.name} (${formatMoney(account.balance)})`,
     }));
-  if (allowNone) {
-    choices.push({ value: noAccount, label: allowNone });
-  }
   return (
     <SelectField
       label={label}
@@ -280,17 +275,25 @@ export function AccountField({
   );
 }
 
-export function accountIdOf(value: string): number | null {
-  return value === noAccount ? null : Number(value);
-}
-
-export type Method = "bank" | "cash" | "card";
+export type Method = "bank" | "cash" | "broker" | "card";
 
 export const methodLabels: Record<Method, string> = {
   bank: "Bank transfer",
   cash: "Cash",
+  broker: "Broker",
   card: "Credit card",
 };
+
+export function walletsOf(kind: WalletKind, wallets: Wallet[] = []): Wallet[] {
+  return wallets.filter((wallet) => wallet.kind === kind);
+}
+
+function walletChoices(wallets: Wallet[]): Choice[] {
+  return wallets.map((wallet) => ({
+    value: sourceOf({ walletId: wallet.id }),
+    label: `${wallet.name} (${formatMoney(wallet.balance)})`,
+  }));
+}
 
 type SourceIds = {
   accountId: number | null;
@@ -342,13 +345,8 @@ export function SourceField({
           label: `${account.name} (${formatMoney(account.balance)})`,
         })),
     },
-    {
-      label: "Wallet",
-      choices: wallets.map((wallet) => ({
-        value: sourceOf({ walletId: wallet.id }),
-        label: `${wallet.name} (${formatMoney(wallet.balance)})`,
-      })),
-    },
+    { label: "Wallet", choices: walletChoices(walletsOf("cash", wallets)) },
+    { label: "Broker wallets", choices: walletChoices(walletsOf("broker", wallets)) },
     {
       label: "Credit cards",
       choices: cards

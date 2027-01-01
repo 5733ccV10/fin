@@ -10,6 +10,7 @@ import {
   SourceField,
   sourceOf,
   TextField,
+  walletsOf,
   type Choice,
 } from "../components/Fields";
 import { formatDate, formatMoney, moneyToText, parseMoney, today } from "../format";
@@ -39,38 +40,46 @@ const sourceLabels: Record<FormKind, string> = {
 
 let lastSource = "";
 
-function startingSource(transaction?: Transaction, withdrawTo?: number): string {
+export type Transfer = {
+  title: string;
+  fromAccount?: number;
+  fromWallet?: number;
+  toWallet?: number;
+};
+
+function startingSource(transaction?: Transaction, transfer?: Transfer): string {
   if (transaction) return sourceOf(transaction);
-  if (withdrawTo !== undefined && readSource(lastSource).accountId === null) return "";
+  const from = sourceOf({ accountId: transfer?.fromAccount, walletId: transfer?.fromWallet });
+  if (from) return from;
+  if (transfer?.toWallet !== undefined && readSource(lastSource).accountId === null) return "";
   return lastSource;
 }
 
-function startingTarget(transaction?: Transaction, withdrawTo?: number): string {
+function startingTarget(transaction?: Transaction, transfer?: Transfer): string {
   return transaction
     ? sourceOf({ accountId: transaction.toAccountId, walletId: transaction.toWalletId })
-    : sourceOf({ walletId: withdrawTo });
+    : sourceOf({ walletId: transfer?.toWallet });
 }
 
 export function TransactionDialog({
   transaction,
-  withdrawTo,
+  transfer,
   onClose,
 }: {
   transaction?: Transaction;
-  withdrawTo?: number;
+  transfer?: Transfer;
   onClose: () => void;
 }) {
   const accounts = useApi<Account[]>("/accounts");
   const wallets = useApi<Wallet[]>("/wallets");
   const cards = useApi<Card[]>("/cards");
   const categories = useApi<Category[]>("/categories");
-  const withdrawing = withdrawTo !== undefined;
   const { values, set } = useForm({
-    kind: (transaction?.kind ?? (withdrawing ? "transfer" : "expense")) as FormKind,
+    kind: (transaction?.kind ?? (transfer ? "transfer" : "expense")) as FormKind,
     amount: transaction ? moneyToText(transaction.amount) : "",
     date: transaction?.date ?? today(),
-    source: startingSource(transaction, withdrawTo),
-    target: startingTarget(transaction, withdrawTo),
+    source: startingSource(transaction, transfer),
+    target: startingTarget(transaction, transfer),
     categoryId: transaction?.categoryId ? String(transaction.categoryId) : "",
     billId: "",
     payment: "",
@@ -115,29 +124,29 @@ export function TransactionDialog({
     } else {
       await api.post("/transactions", body);
     }
-    lastSource = source;
+    if (!isTransfer) lastSource = source;
   };
 
-  const title = withdrawing ? "Withdraw cash" : "New transaction";
   return (
     <FormDialog
-      title={transaction ? "Edit transaction" : title}
-      start={withdrawing ? 1 : 0}
+      title={transaction ? "Edit transaction" : (transfer?.title ?? "New transaction")}
       onClose={onClose}
       onSubmit={save}
     >
-      <Segments
-        label="Type"
-        value={values.kind}
-        choices={transaction ? editableKinds : newKinds}
-        onChange={(kind) => {
-          set("kind", kind);
-          set("categoryId", "");
-          if (kind === "card_payment" && !values.billId && bills[0]) {
-            chooseBill(String(bills[0].bill.id));
-          }
-        }}
-      />
+      {!transfer && (
+        <Segments
+          label="Type"
+          value={values.kind}
+          choices={transaction ? editableKinds : newKinds}
+          onChange={(kind) => {
+            set("kind", kind);
+            set("categoryId", "");
+            if (kind === "card_payment" && !values.billId && bills[0]) {
+              chooseBill(String(bills[0].bill.id));
+            }
+          }}
+        />
+      )}
       {loadError && (
         <p className="error" role="alert">
           {loadError}
@@ -189,7 +198,7 @@ export function TransactionDialog({
         label={sourceLabels[values.kind]}
         value={source}
         accounts={accounts.data}
-        wallets={wallets.data}
+        wallets={isPayment ? walletsOf("cash", wallets.data) : wallets.data}
         cards={isExpense ? cards.data : []}
         onChange={(chosen) => set("source", chosen)}
       />

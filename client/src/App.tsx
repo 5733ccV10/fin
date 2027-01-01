@@ -143,6 +143,14 @@ function Shell({ environment }: { environment: Environment }) {
       run: () => showDialog((close) => <TransactionDialog onClose={close} />),
     },
     {
+      key: "t",
+      label: "Transfer",
+      run: () =>
+        showDialog((close) => (
+          <TransactionDialog transfer={{ title: "Transfer money" }} onClose={close} />
+        )),
+    },
+    {
       key: "l",
       label: "Lend",
       run: () => showDialog((close) => <LoanDialog kind="lent" onClose={close} />),

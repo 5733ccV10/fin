@@ -92,7 +92,15 @@ func serve(name string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	go postDueHourly(ctx, app)
+	go everyHour(ctx, func() {
+		if err := app.PostDue(); err != nil {
+			log.Printf("Couldn't add the salary, bills and SIP instalments that are due: %v", err)
+		}
+	})
+	go func() {
+		app.RefreshPrices(ctx)
+		everyHour(ctx, func() { app.RefreshPrices(ctx) })
+	}()
 
 	server := &http.Server{
 		Handler:           api.NewRouter(app, env.Name),
@@ -113,7 +121,7 @@ func serve(name string) error {
 	}
 }
 
-func postDueHourly(ctx context.Context, app *service.Service) {
+func everyHour(ctx context.Context, run func()) {
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
 	for {
@@ -121,9 +129,7 @@ func postDueHourly(ctx context.Context, app *service.Service) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := app.PostDue(); err != nil {
-				log.Printf("Couldn't add the salary, bills and SIP instalments that are due: %v", err)
-			}
+			run()
 		}
 	}
 }

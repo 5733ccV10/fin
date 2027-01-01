@@ -20,13 +20,13 @@ SELECT * FROM (
   UNION ALL
   SELECT account_id, wallet_id, NULL, NULL, date, deleted_at FROM loan_entries
   UNION ALL
-  SELECT account_id, NULL, NULL, NULL, date, deleted_at FROM trades
+  SELECT account_id, wallet_id, NULL, NULL, date, deleted_at FROM trades
   UNION ALL
   SELECT account_id, NULL, NULL, NULL, start_date, deleted_at FROM sips
   UNION ALL
   SELECT account_id, NULL, NULL, NULL, applied_on, deleted_at FROM ipos
   UNION ALL
-  SELECT account_id, NULL, NULL, NULL, opened_on, deleted_at FROM option_positions
+  SELECT account_id, wallet_id, NULL, NULL, opened_on, deleted_at FROM option_positions
   UNION ALL
   SELECT account_id, NULL, NULL, NULL, NULL, deleted_at FROM salaries
   UNION ALL

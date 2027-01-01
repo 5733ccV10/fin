@@ -75,6 +75,42 @@ func TestTradeAmount(t *testing.T) {
 	}
 }
 
+func TestReadOpening(t *testing.T) {
+	account := int64(1)
+	fund, err := readOpening(model.InstrumentMutualFund, TradeInput{
+		Opening:   true,
+		Quantity:  number("300"),
+		Amount:    1000000,
+		AccountID: &account,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fund.Price.Equal(number("33.3333")) || fund.Side != model.SideBuy || fund.AccountID != nil {
+		t.Errorf("fund: got price %s, side %q, account %v", fund.Price, fund.Side, fund.AccountID)
+	}
+	if amount, err := tradeAmount(model.InstrumentMutualFund, fund); err != nil || amount != 1000000 {
+		t.Errorf("fund: got amount %d and error %v", amount, err)
+	}
+
+	stock, err := readOpening(model.InstrumentStock, TradeInput{
+		Opening:  true,
+		Quantity: number("10"),
+		Price:    number("250.5"),
+		Charges:  500,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if amount, err := tradeAmount(model.InstrumentStock, stock); err != nil || amount != 250500 {
+		t.Errorf("stock: got amount %d and error %v", amount, err)
+	}
+
+	if _, err := readOpening(model.InstrumentMutualFund, TradeInput{Opening: true, Amount: 1000}); err == nil {
+		t.Error("expected an error for a fund without units")
+	}
+}
+
 func TestOptionProfit(t *testing.T) {
 	closing := number("20")
 	closed := model.Date("2027-01-20")

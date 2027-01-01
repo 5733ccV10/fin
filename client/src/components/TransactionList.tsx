@@ -44,9 +44,9 @@ function changesOf(transaction: Transaction): string {
   return place ? `The balance of ${place} will change.` : "The card bill will change.";
 }
 
-function methodOf({ kind, accountId, walletId }: Transaction): Method | undefined {
+function methodOf({ kind, accountId, walletKind }: Transaction): Method | undefined {
   if (kind !== "expense" && kind !== "card_payment") return undefined;
-  if (walletId !== null) return "cash";
+  if (walletKind !== null) return walletKind;
   return accountId !== null ? "bank" : "card";
 }
 
