@@ -2,13 +2,15 @@ import { api } from "../../api";
 import { ConfirmDialog, confirmDelete, FormDialog, showDialog } from "../../components/Dialog";
 import { Gain, Loaded, Note, Tag } from "../../components/Display";
 import {
-  AccountField,
-  accountIdOf,
   DateField,
   noAccount,
   NumberField,
+  readSource,
   Segments,
+  SourceField,
+  sourceOf,
   TextField,
+  walletsOf,
 } from "../../components/Fields";
 import { List, type Column, type RowAction } from "../../components/List";
 import {
@@ -23,19 +25,15 @@ import {
 } from "../../format";
 import { useApi, useForm } from "../../hooks";
 import { useCommands } from "../../keyboard";
-import type { Account, OptionPosition } from "../../types";
+import type { Account, OptionPosition, Wallet } from "../../types";
 
 function titleOf(option: OptionPosition): string {
   return `${option.underlying} ${formatNumber(option.strike)} ${option.optionType}`;
 }
 
-function startingAccount(option?: OptionPosition): string {
-  if (!option) return "";
-  return option.accountId === null ? noAccount : String(option.accountId);
-}
-
 function OptionDialog({ option, onClose }: { option?: OptionPosition; onClose: () => void }) {
   const accounts = useApi<Account[]>("/accounts");
+  const wallets = useApi<Wallet[]>("/wallets");
   const { values, set } = useForm({
     underlying: option?.underlying ?? "",
     optionType: option?.optionType ?? ("call" as OptionPosition["optionType"]),
@@ -47,11 +45,12 @@ function OptionDialog({ option, onClose }: { option?: OptionPosition; onClose: (
     openedOn: option?.openedOn ?? today(),
     openPremium: option?.openPremium ?? "",
     openCharges: option && option.openCharges > 0 ? moneyToText(option.openCharges) : "",
-    accountId: startingAccount(option),
+    source: option ? sourceOf(option) || noAccount : "",
     note: option?.note ?? "",
   });
 
   const save = async () => {
+    const { accountId, walletId } = readSource(values.source);
     const body = {
       underlying: values.underlying,
       optionType: values.optionType,
@@ -63,7 +62,8 @@ function OptionDialog({ option, onClose }: { option?: OptionPosition; onClose: (
       openedOn: values.openedOn,
       openPremium: parseDecimal(values.openPremium, "The premium"),
       openCharges: parseOptionalMoney(values.openCharges, "Charges"),
-      accountId: accountIdOf(values.accountId),
+      accountId,
+      walletId,
       note: values.note,
     };
     await (option ? api.put(`/options/${option.id}`, body) : api.post("/options", body));
@@ -130,12 +130,14 @@ function OptionDialog({ option, onClose }: { option?: OptionPosition; onClose: (
         placeholder="0.00"
         onChange={(openCharges) => set("openCharges", openCharges)}
       />
-      <AccountField
+      <SourceField
+        label="Account"
         hint="If the opening balance already accounts for this, choose the last option."
-        value={values.accountId}
-        accounts={accounts.data ?? []}
+        value={values.source}
+        accounts={accounts.data}
+        wallets={walletsOf("broker", wallets.data)}
         allowNone="Don't change any balance"
-        onChange={(accountId) => set("accountId", accountId)}
+        onChange={(source) => set("source", source)}
       />
       <DateField
         label="Opened on"

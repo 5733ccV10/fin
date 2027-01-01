@@ -12,6 +12,8 @@ import (
 type TradeInput struct {
 	Kind      string          `json:"kind"`
 	Name      string          `json:"name"`
+	Code      *string         `json:"code"`
+	Opening   bool            `json:"opening"`
 	Side      string          `json:"side"`
 	Date      model.Date      `json:"date"`
 	Quantity  decimal.Decimal `json:"quantity"`
@@ -19,6 +21,7 @@ type TradeInput struct {
 	Charges   int64           `json:"charges"`
 	Amount    int64           `json:"amount"`
 	AccountID *int64          `json:"accountId"`
+	WalletID  *int64          `json:"walletId"`
 	Note      string          `json:"note"`
 }
 
@@ -27,6 +30,7 @@ type TradeView struct {
 	Kind        string  `json:"kind"`
 	Name        string  `json:"name"`
 	AccountName *string `json:"accountName"`
+	WalletName  *string `json:"walletName"`
 	FromIpo     bool    `json:"fromIpo"`
 	FromSip     bool    `json:"fromSip"`
 }
@@ -39,6 +43,7 @@ SELECT
   i.kind,
   i.name,
   a.name AS account_name,
+  w.name AS wallet_name,
   EXISTS (SELECT 1 FROM ipos p WHERE p.trade_id = t.id) AS from_ipo,
   EXISTS (
     SELECT 1 FROM sip_instalments n
@@ -48,6 +53,7 @@ SELECT
 FROM trades t
 JOIN instruments i ON i.id = t.instrument_id
 LEFT JOIN accounts a ON a.id = t.account_id
+LEFT JOIN wallets w ON w.id = t.wallet_id
 WHERE t.deleted_at IS NULL
 ORDER BY t.date DESC, t.id DESC`).Scan(&trades).Error
 	return trades, err
@@ -55,7 +61,7 @@ ORDER BY t.date DESC, t.id DESC`).Scan(&trades).Error
 
 func (s *Service) CreateTrade(in TradeInput) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		instrument, err := findOrCreateInstrument(tx, in.Kind, in.Name)
+		instrument, err := findOrCreateInstrument(tx, in.Kind, in.Name, in.Code)
 		if err != nil {
 			return err
 		}
@@ -108,6 +114,10 @@ func deleteTrade(tx *gorm.DB, id int64) (model.Deletion, error) {
 }
 
 func (s *Service) saveTrade(tx *gorm.DB, trade *model.Trade, instrument model.Instrument, in TradeInput) error {
+	in, err := readOpening(instrument.Kind, in)
+	if err != nil {
+		return err
+	}
 	if in.Side != model.SideBuy && in.Side != model.SideSell {
 		return invalid("Choose buy or sell.")
 	}
@@ -127,14 +137,19 @@ func (s *Service) saveTrade(tx *gorm.DB, trade *model.Trade, instrument model.In
 	if in.Side == model.SideBuy {
 		cash = -amount
 	}
+	from := place{AccountID: in.AccountID, WalletID: in.WalletID}
+	if err := checkTradingPlace(tx, from); err != nil {
+		return err
+	}
 	transactionID, err := s.syncCash(
-		tx, model.KindInvestment, trade.TransactionID, place{AccountID: in.AccountID},
+		tx, model.KindInvestment, trade.TransactionID, from,
 		in.Date, cash, tradeSummary(in.Side, in.Quantity, instrument.Name))
 	if err != nil {
 		return err
 	}
 
 	trade.InstrumentID = instrument.ID
+	trade.Opening = in.Opening
 	trade.Side = in.Side
 	trade.Date = in.Date
 	trade.Quantity = in.Quantity
@@ -142,12 +157,34 @@ func (s *Service) saveTrade(tx *gorm.DB, trade *model.Trade, instrument model.In
 	trade.Charges = in.Charges
 	trade.Amount = amount
 	trade.AccountID = in.AccountID
+	trade.WalletID = in.WalletID
 	trade.TransactionID = transactionID
 	trade.Note = note
 	if err := tx.Save(trade).Error; err != nil {
 		return err
 	}
 	return checkHoldings(tx, instrument.ID)
+}
+
+func readOpening(kind string, in TradeInput) (TradeInput, error) {
+	if !in.Opening {
+		return in, nil
+	}
+	in.Side = model.SideBuy
+	in.Charges = 0
+	in.AccountID = nil
+	in.WalletID = nil
+	if kind != model.InstrumentMutualFund {
+		return in, nil
+	}
+	if err := checkQuantity("The units you hold", in.Quantity); err != nil {
+		return in, err
+	}
+	if err := checkAmount("The amount invested", in.Amount); err != nil {
+		return in, err
+	}
+	in.Price = decimal.NewFromInt(in.Amount).Shift(-2).Div(in.Quantity).Round(4)
+	return in, nil
 }
 
 func tradeAmount(kind string, in TradeInput) (int64, error) {

@@ -15,11 +15,11 @@ const (
 	latestPricesQuery = `
 SELECT DISTINCT ON (instrument_id) instrument_id, date, price
 FROM (
-  SELECT instrument_id, date, price, 1 AS entered, 0 AS id FROM prices
+  SELECT instrument_id, date, price, false AS opening, 1 AS entered, 0 AS id FROM prices
   UNION ALL
-  SELECT instrument_id, date, price, 0 AS entered, id FROM trades WHERE price > 0 AND deleted_at IS NULL
+  SELECT instrument_id, date, price, opening, 0 AS entered, id FROM trades WHERE price > 0 AND deleted_at IS NULL
 ) known
-ORDER BY instrument_id, date DESC, entered DESC, id DESC`
+ORDER BY instrument_id, opening, date DESC, entered DESC, id DESC`
 )
 
 type PriceInput struct {
@@ -31,10 +31,17 @@ type InstrumentInput struct {
 	Name string `json:"name"`
 }
 
+type InstrumentView struct {
+	model.Instrument
+	ListingName *string `json:"listingName"`
+}
+
 type HoldingView struct {
 	InstrumentID int64            `json:"instrumentId"`
 	Kind         string           `json:"kind"`
 	Name         string           `json:"name"`
+	Code         *string          `json:"code"`
+	ListingName  *string          `json:"listingName"`
 	Quantity     decimal.Decimal  `json:"quantity"`
 	Cost         int64            `json:"cost"`
 	Price        *decimal.Decimal `json:"price"`
@@ -61,9 +68,13 @@ type latestPrice struct {
 	Price        decimal.Decimal
 }
 
-func (s *Service) Instruments() ([]model.Instrument, error) {
-	instruments := []model.Instrument{}
-	err := s.db.Order("kind, lower(name)").Find(&instruments).Error
+func (s *Service) Instruments() ([]InstrumentView, error) {
+	instruments := []InstrumentView{}
+	err := s.db.Raw(`
+SELECT i.*, l.name AS listing_name
+FROM instruments i
+LEFT JOIN listings l ON l.kind = i.kind AND l.code = i.code
+ORDER BY i.kind, lower(i.name)`).Scan(&instruments).Error
 	return instruments, err
 }
 
@@ -95,7 +106,7 @@ func (s *Service) SetPrice(id int64, in PriceInput) error {
 		}
 		return tx.Exec(`
 INSERT INTO prices (instrument_id, date, price) VALUES (?, ?, ?)
-ON CONFLICT (instrument_id, date) DO UPDATE SET price = EXCLUDED.price`, id, in.Date, in.Price).Error
+ON CONFLICT (instrument_id, date) DO UPDATE SET price = EXCLUDED.price, downloaded = false`, id, in.Date, in.Price).Error
 	})
 }
 
@@ -137,7 +148,9 @@ func (s *Service) Holdings() ([]HoldingView, error) {
 			InstrumentID: instrument.ID,
 			Kind:         instrument.Kind,
 			Name:         instrument.Name,
-			Quantity:     current.quantity,
+			Code:         instrument.Code,
+			ListingName:  instrument.ListingName,
+			Quantity:    current.quantity,
 			Cost:         current.cost,
 			Realised:     current.realised,
 		}
@@ -200,7 +213,7 @@ func checkHoldings(tx *gorm.DB, instrumentID int64) error {
 	return err
 }
 
-func findOrCreateInstrument(tx *gorm.DB, kind, value string) (model.Instrument, error) {
+func findOrCreateInstrument(tx *gorm.DB, kind, value string, code *string) (model.Instrument, error) {
 	name, err := cleanName("Name", value)
 	if err != nil {
 		return model.Instrument{}, err
@@ -215,10 +228,21 @@ func findOrCreateInstrument(tx *gorm.DB, kind, value string) (model.Instrument, 
 		return model.Instrument{}, err
 	}
 	if len(matches) > 0 {
-		return matches[0], nil
+		instrument := matches[0]
+		if code == nil || sameCode(instrument.Code, code) {
+			return instrument, nil
+		}
+		if instrument.Code != nil {
+			return instrument, conflict("%s is already matched to another daily price. Use a different name.", instrument.Name)
+		}
+		err := matchInstrument(tx, &instrument, code)
+		return instrument, err
 	}
 	instrument := model.Instrument{Kind: kind, Name: name}
-	err = tx.Create(&instrument).Error
+	if err := tx.Create(&instrument).Error; err != nil {
+		return instrument, err
+	}
+	err = matchInstrument(tx, &instrument, code)
 	return instrument, err
 }
 

@@ -10,8 +10,11 @@ export type Account = {
   blocked: number;
 };
 
+export type WalletKind = "cash" | "broker";
+
 export type Wallet = {
   id: number;
+  kind: WalletKind;
   name: string;
   openingBalance: number;
   openingDate: string;
@@ -78,6 +81,7 @@ export type Transaction = {
   note: string;
   accountName: string | null;
   walletName: string | null;
+  walletKind: WalletKind | null;
   toAccountName: string | null;
   toWalletName: string | null;
   categoryName: string | null;
@@ -203,12 +207,30 @@ export type Instrument = {
   id: number;
   kind: InstrumentKind;
   name: string;
+  code: string | null;
+  listingName: string | null;
+};
+
+export type Listing = {
+  kind: InstrumentKind;
+  code: string;
+  name: string;
+  date: string;
+  price: string;
+};
+
+export type PriceSource = {
+  kind: InstrumentKind;
+  downloadedAt: string | null;
+  problem: string;
 };
 
 export type Holding = {
   instrumentId: number;
   kind: InstrumentKind;
   name: string;
+  code: string | null;
+  listingName: string | null;
   quantity: string;
   cost: number;
   price: string | null;
@@ -225,6 +247,7 @@ export type Trade = {
   instrumentId: number;
   kind: InstrumentKind;
   name: string;
+  opening: boolean;
   side: TradeSide;
   date: string;
   quantity: string;
@@ -232,11 +255,15 @@ export type Trade = {
   charges: number;
   amount: number;
   accountId: number | null;
+  walletId: number | null;
   accountName: string | null;
+  walletName: string | null;
   note: string;
   fromIpo: boolean;
   fromSip: boolean;
 };
+
+export type SipChange = { month: string; amount: number };
 
 export type Sip = {
   id: number;
@@ -245,6 +272,8 @@ export type Sip = {
   accountId: number;
   accountName: string;
   amount: number;
+  currentAmount: number;
+  changes: SipChange[];
   day: number;
   startDate: string;
   endDate: string | null;
@@ -295,6 +324,7 @@ export type OptionPosition = {
   closePremium: string | null;
   closeCharges: number;
   accountId: number | null;
+  walletId: number | null;
   accountName: string | null;
   price: string | null;
   priceDate: string | null;

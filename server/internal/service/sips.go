@@ -13,6 +13,7 @@ const instalmentUnrecorded = `NOT EXISTS (
 
 type SipInput struct {
 	Name      string      `json:"name"`
+	Code      *string     `json:"code"`
 	AccountID int64       `json:"accountId"`
 	Amount    int64       `json:"amount"`
 	Day       int         `json:"day"`
@@ -20,10 +21,23 @@ type SipInput struct {
 	EndDate   *model.Date `json:"endDate"`
 }
 
+type NewSipInput struct {
+	SipInput
+	HeldUnits *decimal.Decimal `json:"heldUnits"`
+	HeldCost  int64            `json:"heldCost"`
+}
+
+type SipAmountInput struct {
+	Month  model.Date `json:"month"`
+	Amount int64      `json:"amount"`
+}
+
 type SipView struct {
 	model.Sip
-	Name        string `json:"name"`
-	AccountName string `json:"accountName"`
+	Name          string            `json:"name"`
+	AccountName   string            `json:"accountName"`
+	CurrentAmount int64             `json:"currentAmount"`
+	Changes       []model.SipChange `json:"changes" gorm:"-"`
 }
 
 type InstalmentView struct {
@@ -47,19 +61,41 @@ type SkipInput struct {
 func (s *Service) Sips() ([]SipView, error) {
 	sips := []SipView{}
 	err := s.db.Raw(`
-SELECT s.*, i.name, a.name AS account_name
+SELECT s.*, i.name, a.name AS account_name, `+sipAmountBy("?")+` AS current_amount
 FROM sips s
 JOIN instruments i ON i.id = s.instrument_id
 JOIN accounts a ON a.id = s.account_id
 WHERE s.deleted_at IS NULL
-ORDER BY lower(i.name), s.id`).Scan(&sips).Error
-	return sips, err
+ORDER BY lower(i.name), s.id`, monthStart(s.Today())).Scan(&sips).Error
+	if err != nil {
+		return nil, err
+	}
+
+	var changes []model.SipChange
+	if err := s.db.Order("month").Find(&changes).Error; err != nil {
+		return nil, err
+	}
+	bySip := map[int64][]model.SipChange{}
+	for _, change := range changes {
+		bySip[change.SipID] = append(bySip[change.SipID], change)
+	}
+	for i := range sips {
+		sips[i].Changes = append([]model.SipChange{}, bySip[sips[i].ID]...)
+	}
+	return sips, nil
+}
+
+func sipAmountBy(month string) string {
+	return `COALESCE(
+  (SELECT c.amount FROM sip_changes c WHERE c.sip_id = s.id AND c.month <= ` + month + ` ORDER BY c.month DESC LIMIT 1),
+  s.amount
+)`
 }
 
 func (s *Service) OpenInstalments() ([]InstalmentView, error) {
 	instalments := []InstalmentView{}
 	err := s.db.Raw(`
-SELECT n.*, i.name, a.name AS account_name, s.amount
+SELECT n.*, i.name, a.name AS account_name, ` + sipAmountBy("n.month") + ` AS amount
 FROM sip_instalments n
 JOIN sips s ON s.id = n.sip_id
 JOIN instruments i ON i.id = s.instrument_id
@@ -69,16 +105,74 @@ ORDER BY n.skipped, n.due_date, lower(i.name)`).Scan(&instalments).Error
 	return instalments, err
 }
 
-func (s *Service) CreateSip(in SipInput) error {
+func (s *Service) CreateSip(in NewSipInput) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		var sip model.Sip
-		if err := fillSip(tx, &sip, in); err != nil {
+		if err := fillSip(tx, &sip, in.SipInput); err != nil {
 			return err
 		}
 		if err := tx.Create(&sip).Error; err != nil {
 			return err
 		}
+		if err := s.addHeldUnits(tx, sip, in); err != nil {
+			return err
+		}
 		return s.postDue(tx)
+	})
+}
+
+func (s *Service) addHeldUnits(tx *gorm.DB, sip model.Sip, in NewSipInput) error {
+	if in.HeldUnits == nil {
+		if in.HeldCost != 0 {
+			return invalid("Enter the units you already hold too.")
+		}
+		return nil
+	}
+	instrument, err := find[model.Instrument](tx, sip.InstrumentID, "investment")
+	if err != nil {
+		return err
+	}
+	var trade model.Trade
+	return s.saveTrade(tx, &trade, instrument, TradeInput{
+		Opening:  true,
+		Date:     min(sip.StartDate, s.Today()),
+		Quantity: *in.HeldUnits,
+		Amount:   in.HeldCost,
+		Note:     "Held before adding the SIP",
+	})
+}
+
+func (s *Service) ChangeSipAmount(id int64, in SipAmountInput) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		sip, err := find[model.Sip](tx.Clauses(forUpdate), id, "SIP")
+		if err != nil {
+			return err
+		}
+		if in.Month == "" {
+			return invalid("Choose the month.")
+		}
+		month := monthStart(in.Month)
+		if month <= monthStart(sip.StartDate) {
+			return invalid("To change the amount from the start, edit the SIP instead.")
+		}
+		if sip.EndDate != nil && month > *sip.EndDate {
+			return invalid("The SIP ends before that month.")
+		}
+		if err := checkAmount("The amount", in.Amount); err != nil {
+			return err
+		}
+
+		var before int64
+		err = tx.Raw("SELECT "+sipAmountBy("?")+" FROM sips s WHERE s.id = ?", addMonths(month, -1), id).Scan(&before).Error
+		if err != nil {
+			return err
+		}
+		if in.Amount == before {
+			return tx.Exec("DELETE FROM sip_changes WHERE sip_id = ? AND month = ?", id, month).Error
+		}
+		return tx.Exec(`
+INSERT INTO sip_changes (sip_id, month, amount) VALUES (?, ?, ?)
+ON CONFLICT (sip_id, month) DO UPDATE SET amount = EXCLUDED.amount`, id, month, in.Amount).Error
 	})
 }
 
@@ -93,6 +187,10 @@ func (s *Service) UpdateSip(id int64, in SipInput) error {
 			return err
 		}
 		if err := tx.Save(&sip).Error; err != nil {
+			return err
+		}
+		err = tx.Exec("DELETE FROM sip_changes WHERE sip_id = ? AND month <= ?", id, monthStart(sip.StartDate)).Error
+		if err != nil {
 			return err
 		}
 		err = tx.Exec("DELETE FROM sip_instalments n WHERE n.sip_id = ? AND NOT n.skipped AND "+instalmentUnrecorded, id).Error
@@ -219,7 +317,7 @@ func fillSip(tx *gorm.DB, sip *model.Sip, in SipInput) error {
 	if err := usableAccount(tx, in.AccountID, in.StartDate); err != nil {
 		return err
 	}
-	instrument, err := findOrCreateInstrument(tx, model.InstrumentMutualFund, in.Name)
+	instrument, err := findOrCreateInstrument(tx, model.InstrumentMutualFund, in.Name, in.Code)
 	if err != nil {
 		return err
 	}
