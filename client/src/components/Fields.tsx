@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { dateToText, formatMoney, readDate, shiftDate, today } from "../format";
-import type { Account, Category, CategoryKind } from "../types";
+import type { Account, Card, Category, CategoryKind, Wallet } from "../types";
 
 type FieldProps = {
   label: string;
@@ -190,11 +190,13 @@ export function Segments<T extends string>({
   label,
   value,
   choices,
+  firstTab = 1,
   onChange,
 }: {
   label: string;
   value: T;
   choices: Choice<T>[];
+  firstTab?: number;
   onChange: (value: T) => void;
 }) {
   const name = useId();
@@ -215,6 +217,9 @@ export function Segments<T extends string>({
           </label>
         ))}
       </div>
+      <small>
+        Alt+{firstTab} to Alt+{firstTab + choices.length - 1} to switch
+      </small>
     </fieldset>
   );
 }
@@ -277,6 +282,112 @@ export function AccountField({
 
 export function accountIdOf(value: string): number | null {
   return value === noAccount ? null : Number(value);
+}
+
+export type Method = "bank" | "cash" | "card";
+
+export const methodLabels: Record<Method, string> = {
+  bank: "Bank transfer",
+  cash: "Cash",
+  card: "Credit card",
+};
+
+type SourceIds = {
+  accountId: number | null;
+  walletId: number | null;
+  cardId: number | null;
+};
+
+export function sourceOf({ accountId, walletId, cardId }: Partial<SourceIds>): string {
+  if (cardId != null) return `card:${cardId}`;
+  if (walletId != null) return `wallet:${walletId}`;
+  return accountId != null ? `account:${accountId}` : "";
+}
+
+export function readSource(source: string): SourceIds {
+  const [type, id] = source.split(":");
+  return {
+    accountId: type === "account" ? Number(id) : null,
+    walletId: type === "wallet" ? Number(id) : null,
+    cardId: type === "card" ? Number(id) : null,
+  };
+}
+
+export function SourceField({
+  label,
+  hint,
+  value,
+  accounts = [],
+  wallets = [],
+  cards = [],
+  allowNone,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  value: string;
+  accounts?: Account[];
+  wallets?: Wallet[];
+  cards?: Card[];
+  allowNone?: string;
+  onChange: (value: string) => void;
+}) {
+  const groups: { label: string; choices: Choice[] }[] = [
+    {
+      label: "Bank accounts",
+      choices: accounts
+        .filter((account) => !account.archived || sourceOf({ accountId: account.id }) === value)
+        .map((account) => ({
+          value: sourceOf({ accountId: account.id }),
+          label: `${account.name} (${formatMoney(account.balance)})`,
+        })),
+    },
+    {
+      label: "Wallet",
+      choices: wallets.map((wallet) => ({
+        value: sourceOf({ walletId: wallet.id }),
+        label: `${wallet.name} (${formatMoney(wallet.balance)})`,
+      })),
+    },
+    {
+      label: "Credit cards",
+      choices: cards
+        .filter((card) => !card.archived || sourceOf({ cardId: card.id }) === value)
+        .map((card) => ({
+          value: sourceOf({ cardId: card.id }),
+          label: `${card.name} (${formatMoney(card.owed)} owed)`,
+        })),
+    },
+  ];
+  const offered =
+    (allowNone !== undefined && value === noAccount) ||
+    groups.some((group) => group.choices.some((choice) => choice.value === value));
+
+  return (
+    <Field label={label} hint={hint}>
+      <select
+        value={offered ? value : ""}
+        required
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="" disabled>
+          Choose one
+        </option>
+        {groups
+          .filter((group) => group.choices.length > 0)
+          .map((group) => (
+            <optgroup key={group.label} label={group.label}>
+              {group.choices.map((choice) => (
+                <option key={choice.value} value={choice.value}>
+                  {choice.label}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        {allowNone && <option value={noAccount}>{allowNone}</option>}
+      </select>
+    </Field>
+  );
 }
 
 export function CategoryField({

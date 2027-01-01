@@ -111,7 +111,7 @@ func (s *Service) saveTrade(tx *gorm.DB, trade *model.Trade, instrument model.In
 	}
 	summary := fmt.Sprintf("%s %s %s", action, in.Quantity, instrument.Name)
 	transactionID, err := s.syncCash(
-		tx, model.KindInvestment, trade.TransactionID, in.AccountID, in.Date, cash, summary)
+		tx, model.KindInvestment, trade.TransactionID, place{AccountID: in.AccountID}, in.Date, cash, summary)
 	if err != nil {
 		return err
 	}

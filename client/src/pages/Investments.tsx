@@ -15,14 +15,15 @@ const tabs: { address: string; tab: string; label: string; content: ReactNode }[
 
 export function InvestmentsPage({ tab }: { tab: string }) {
   const current = Math.max(0, tabs.findIndex((candidate) => candidate.tab === tab));
-  const turn = (step: number) => {
-    const next = tabs[(current + step + tabs.length) % tabs.length];
-    if (next) navigate(next.address);
-  };
-  useCommands("page", [
-    { key: "[", label: "Previous tab", run: () => turn(-1) },
-    { key: "]", label: "Next tab", run: () => turn(1) },
-  ]);
+  useCommands(
+    "page",
+    tabs.map(({ address, label }, index) => ({
+      key: `Alt+${index + 1}`,
+      label,
+      hidden: true,
+      run: () => navigate(address),
+    })),
+  );
 
   return (
     <>
@@ -37,6 +38,7 @@ export function InvestmentsPage({ tab }: { tab: string }) {
             {label}
           </a>
         ))}
+        <small>Alt+1 to Alt+{tabs.length} to switch</small>
       </nav>
       {tabs[current]?.content}
     </>

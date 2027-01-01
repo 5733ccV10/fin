@@ -6,6 +6,7 @@ import { formatDate, today } from "./format";
 import { navigate, useRoute, type Route } from "./hooks";
 import { handleKey, useCommands } from "./keyboard";
 import { AccountsPage } from "./pages/Accounts";
+import { CardsPage } from "./pages/Cards";
 import { CategoriesPage } from "./pages/Categories";
 import { DashboardPage } from "./pages/Dashboard";
 import { InvestmentsPage } from "./pages/Investments";
@@ -14,6 +15,7 @@ import { LoansPage } from "./pages/Loans";
 import { SalaryPage } from "./pages/Salary";
 import { TransactionDialog } from "./pages/TransactionDialog";
 import { TransactionsPage } from "./pages/Transactions";
+import { WalletPage } from "./pages/Wallet";
 import { say } from "./store";
 import type { Environment } from "./types";
 
@@ -29,6 +31,8 @@ const pages: Page[] = [
     draw: ({ query }) => <TransactionsPage key={query} query={query} />,
   },
   { path: "accounts", label: "Accounts", draw: () => <AccountsPage /> },
+  { path: "wallet", label: "Wallet", draw: () => <WalletPage /> },
+  { path: "cards", label: "Cards", draw: ({ tab }) => <CardsPage key={tab} start={Number(tab)} /> },
   { path: "investments", label: "Investments", draw: ({ tab }) => <InvestmentsPage tab={tab} /> },
   { path: "loans", label: "Loans", draw: ({ tab }) => <LoansPage key={tab} start={Number(tab)} /> },
   { path: "salary", label: "Salary", draw: () => <SalaryPage /> },
@@ -37,12 +41,14 @@ const pages: Page[] = [
 
 const keyHelp: [string, string][] = [
   [`1 to ${pages.length}`, "Go to a page"],
+  ["Alt+1, Alt+2…", "Switch tabs, on a page or in a form"],
   ["↑ ↓ or J K", "Move through a list"],
   ["← →", "Move between lists"],
   ["Home End", "First or last row"],
   ["Enter", "Open or edit the chosen row"],
   ["Del or X", "Delete the chosen row"],
   ["+ − T", "In a date: next day, previous day, today"],
+  ["Tab Shift+Tab", "In a form: next or previous field"],
   ["Ctrl+Enter", "Save a form from any field"],
   ["Esc", "Cancel a form, or show everything again"],
 ];

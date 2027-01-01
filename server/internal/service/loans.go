@@ -18,6 +18,7 @@ type LoanInput struct {
 	Date      model.Date `json:"date"`
 	Amount    int64      `json:"amount"`
 	AccountID *int64     `json:"accountId"`
+	WalletID  *int64     `json:"walletId"`
 	Note      string     `json:"note"`
 }
 
@@ -28,6 +29,7 @@ type BorrowerInput struct {
 type LoanEntryView struct {
 	model.LoanEntry
 	AccountName *string `json:"accountName"`
+	WalletName  *string `json:"walletName"`
 	Outstanding int64   `json:"outstanding" gorm:"-"`
 }
 
@@ -47,7 +49,10 @@ func (s *Service) Loans() ([]BorrowerView, error) {
 
 	var entries []LoanEntryView
 	err := s.db.Raw(`
-SELECT l.*, (SELECT a.name FROM accounts a WHERE a.id = l.account_id) AS account_name
+SELECT
+  l.*,
+  (SELECT a.name FROM accounts a WHERE a.id = l.account_id) AS account_name,
+  (SELECT w.name FROM wallets w WHERE w.id = l.wallet_id) AS wallet_name
 FROM loan_entries l
 ORDER BY ` + loanOrder).Scan(&entries).Error
 	if err != nil {
@@ -171,6 +176,7 @@ func (s *Service) saveLoan(tx *gorm.DB, entry *model.LoanEntry, borrower model.B
 	entry.Date = in.Date
 	entry.Amount = in.Amount
 	entry.AccountID = in.AccountID
+	entry.WalletID = in.WalletID
 	entry.Note = note
 
 	cash := in.Amount
@@ -178,7 +184,8 @@ func (s *Service) saveLoan(tx *gorm.DB, entry *model.LoanEntry, borrower model.B
 		cash = -in.Amount
 	}
 	entry.TransactionID, err = s.syncCash(
-		tx, model.KindLoan, entry.TransactionID, in.AccountID, in.Date, cash, loanSummary(*entry, borrower.Name))
+		tx, model.KindLoan, entry.TransactionID, place{AccountID: in.AccountID, WalletID: in.WalletID},
+		in.Date, cash, loanSummary(*entry, borrower.Name))
 	if err != nil {
 		return err
 	}

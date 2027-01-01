@@ -219,8 +219,9 @@ func (s *Service) saveOption(tx *gorm.DB, position *model.OptionPosition) error 
 
 	label := optionLabel(*position)
 	var err error
+	account := place{AccountID: position.AccountID}
 	position.OpenTransactionID, err = s.syncCash(
-		tx, model.KindInvestment, position.OpenTransactionID, position.AccountID, position.OpenedOn, opened, "Opened "+label)
+		tx, model.KindInvestment, position.OpenTransactionID, account, position.OpenedOn, opened, "Opened "+label)
 	if err != nil {
 		return err
 	}
@@ -229,7 +230,7 @@ func (s *Service) saveOption(tx *gorm.DB, position *model.OptionPosition) error 
 		closedOn = *position.ClosedOn
 	}
 	position.CloseTransactionID, err = s.syncCash(
-		tx, model.KindInvestment, position.CloseTransactionID, position.AccountID, closedOn, closed, "Closed "+label)
+		tx, model.KindInvestment, position.CloseTransactionID, account, closedOn, closed, "Closed "+label)
 	if err != nil {
 		return err
 	}

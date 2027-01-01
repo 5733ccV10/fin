@@ -9,6 +9,7 @@ import {
 } from "react";
 import { api, messageOf } from "../api";
 import { refresh } from "../hooks";
+import { tabNumber } from "../keyboard";
 import { createStore, say, useStore } from "../store";
 
 type OpenDialog = { id: number; draw: (close: () => void) => ReactNode };
@@ -149,7 +150,17 @@ export function FormDialog({
     void run(onSubmit, done);
   };
 
+  const switchTab = (event: KeyboardEvent<HTMLFormElement>) => {
+    const tabs = event.currentTarget.querySelectorAll<HTMLInputElement>(".segments input");
+    const tab = tabs[tabNumber(event) - 1];
+    if (!tab) return;
+    event.preventDefault();
+    tab.click();
+    tab.focus();
+  };
+
   const nextField = (event: KeyboardEvent<HTMLFormElement>) => {
+    switchTab(event);
     if (event.key !== "Enter" || event.target instanceof HTMLButtonElement) return;
     event.preventDefault();
     if (event.repeat) return;

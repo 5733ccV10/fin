@@ -1,16 +1,47 @@
 export type Environment = "stage" | "prod";
 
-export type AccountKind = "bank" | "cash" | "credit_card";
-
 export type Account = {
   id: number;
   name: string;
-  kind: AccountKind;
   openingBalance: number;
   openingDate: string;
   archived: boolean;
   balance: number;
   blocked: number;
+};
+
+export type Wallet = {
+  id: number;
+  name: string;
+  openingBalance: number;
+  openingDate: string;
+  balance: number;
+};
+
+export type BillStatus = "open" | "unpaid" | "part_paid" | "overdue" | "paid" | "overpaid";
+
+export type Bill = {
+  id: number;
+  cardId: number;
+  statementDate: string;
+  dueDate: string;
+  openingAmount: number;
+  total: number;
+  paid: number;
+  left: number;
+  opening: boolean;
+  status: BillStatus;
+};
+
+export type Card = {
+  id: number;
+  name: string;
+  statementDay: number;
+  dueDay: number;
+  openingDate: string;
+  archived: boolean;
+  owed: number;
+  bills: Bill[];
 };
 
 export type CategoryKind = "expense" | "income";
@@ -29,20 +60,29 @@ export type TransactionKind =
   | "transfer"
   | "adjustment"
   | "investment"
-  | "loan";
+  | "loan"
+  | "card_payment";
 
 export type Transaction = {
   id: number;
   kind: TransactionKind;
   date: string;
   amount: number;
-  accountId: number;
+  accountId: number | null;
+  walletId: number | null;
   toAccountId: number | null;
+  toWalletId: number | null;
   categoryId: number | null;
+  billId: number | null;
   note: string;
-  accountName: string;
+  accountName: string | null;
+  walletName: string | null;
   toAccountName: string | null;
+  toWalletName: string | null;
   categoryName: string | null;
+  cardId: number | null;
+  cardName: string | null;
+  statementDate: string | null;
 };
 
 export type TransactionPage = {
@@ -68,7 +108,9 @@ export type LoanEntry = {
   date: string;
   amount: number;
   accountId: number | null;
+  walletId: number | null;
   accountName: string | null;
+  walletName: string | null;
   note: string;
   outstanding: number;
 };
@@ -197,13 +239,16 @@ export type CategoryTotal = {
 export type DashboardData = {
   netWorth: number;
   accountsTotal: number;
+  walletsTotal: number;
   investmentsTotal: number;
   loansTotal: number;
   borrowers: number;
+  cardsTotal: number;
   income: number;
   spending: number;
   spendingByCategory: CategoryTotal[];
   accounts: Account[];
+  wallets: Wallet[];
   recent: Transaction[];
   pendingInstalments: number;
   openIpos: number;

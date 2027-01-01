@@ -86,6 +86,7 @@ function OptionDialog({ option, onClose }: { option?: OptionPosition; onClose: (
       />
       <Segments
         label="Option type"
+        firstTab={3}
         value={values.optionType}
         choices={[
           { value: "call", label: "Call" },

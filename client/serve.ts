@@ -24,6 +24,7 @@ const headers = {
     "script-src 'self'",
     "style-src 'self'",
     "img-src 'self' data:",
+    "font-src 'self' data:",
     "connect-src http://127.0.0.1:8080",
     "base-uri 'none'",
     "form-action 'none'",

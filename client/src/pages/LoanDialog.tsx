@@ -1,28 +1,29 @@
 import { api } from "../api";
 import { FormDialog } from "../components/Dialog";
 import {
-  AccountField,
-  accountIdOf,
   DateField,
   noAccount,
   NumberField,
+  readSource,
   Segments,
+  SourceField,
+  sourceOf,
   SuggestField,
   TextField,
   type Choice,
 } from "../components/Fields";
 import { formatMoney, moneyToText, parseMoney, today } from "../format";
 import { useApi, useForm } from "../hooks";
-import type { Account, Borrower, LoanEntry, LoanKind } from "../types";
+import type { Account, Borrower, LoanEntry, LoanKind, Wallet } from "../types";
 
 const kinds: Choice<LoanKind>[] = [
   { value: "lent", label: "Lent" },
   { value: "repaid", label: "Paid back" },
 ];
 
-function startingAccount(entry?: LoanEntry): string {
+function startingSource(entry?: LoanEntry): string {
   if (!entry) return "";
-  return entry.accountId === null ? noAccount : String(entry.accountId);
+  return sourceOf({ accountId: entry.accountId, walletId: entry.walletId }) || noAccount;
 }
 
 export function LoanDialog({
@@ -37,13 +38,14 @@ export function LoanDialog({
   onClose: () => void;
 }) {
   const accounts = useApi<Account[]>("/accounts");
+  const wallets = useApi<Wallet[]>("/wallets");
   const borrowers = useApi<Borrower[]>("/loans");
   const { values, set } = useForm({
     name: borrower?.name ?? "",
     kind,
     date: entry?.date ?? today(),
     amount: entry ? moneyToText(entry.amount) : "",
-    accountId: startingAccount(entry),
+    source: startingSource(entry),
     note: entry?.note ?? "",
   });
   const lending = values.kind === "lent";
@@ -53,12 +55,14 @@ export function LoanDialog({
   const owes = known && `${known.name} owes ${formatMoney(known.outstanding)}`;
 
   const save = async () => {
+    const { accountId, walletId } = readSource(values.source);
     const body = {
       name: values.name,
       kind: values.kind,
       date: values.date,
       amount: parseMoney(values.amount, "The amount"),
-      accountId: accountIdOf(values.accountId),
+      accountId,
+      walletId,
       note: values.note,
     };
     await (entry ? api.put(`/loans/${entry.id}`, body) : api.post("/loans", body));
@@ -93,13 +97,14 @@ export function LoanDialog({
         value={values.amount}
         onChange={(amount) => set("amount", amount)}
       />
-      <AccountField
+      <SourceField
         label={lending ? "Paid from" : "Received in"}
         hint="If the opening balance already accounts for this, choose the last option."
-        value={values.accountId}
-        accounts={accounts.data ?? []}
+        value={values.source}
+        accounts={accounts.data}
+        wallets={wallets.data}
         allowNone="Don't change any balance"
-        onChange={(accountId) => set("accountId", accountId)}
+        onChange={(source) => set("source", source)}
       />
       <DateField label="Date" value={values.date} onChange={(date) => set("date", date)} />
       <TextField label="Note" value={values.note} onChange={(note) => set("note", note)} />

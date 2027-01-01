@@ -7,16 +7,13 @@ import (
 )
 
 const (
-	AccountBank       = "bank"
-	AccountCash       = "cash"
-	AccountCreditCard = "credit_card"
-
-	KindExpense    = "expense"
-	KindIncome     = "income"
-	KindTransfer   = "transfer"
-	KindAdjustment = "adjustment"
-	KindInvestment = "investment"
-	KindLoan       = "loan"
+	KindExpense     = "expense"
+	KindIncome      = "income"
+	KindTransfer    = "transfer"
+	KindAdjustment  = "adjustment"
+	KindInvestment  = "investment"
+	KindLoan        = "loan"
+	KindCardPayment = "card_payment"
 
 	LoanLent   = "lent"
 	LoanRepaid = "repaid"
@@ -46,10 +43,17 @@ const (
 type Account struct {
 	ID             int64     `json:"id"`
 	Name           string    `json:"name"`
-	Kind           string    `json:"kind"`
 	OpeningBalance int64     `json:"openingBalance"`
 	OpeningDate    Date      `json:"openingDate"`
 	Archived       bool      `json:"archived"`
+	CreatedAt      time.Time `json:"-"`
+}
+
+type Wallet struct {
+	ID             int64     `json:"id"`
+	Name           string    `json:"name"`
+	OpeningBalance int64     `json:"openingBalance"`
+	OpeningDate    Date      `json:"openingDate"`
 	CreatedAt      time.Time `json:"-"`
 }
 
@@ -67,11 +71,33 @@ type Transaction struct {
 	Kind        string    `json:"kind"`
 	Date        Date      `json:"date"`
 	Amount      int64     `json:"amount"`
-	AccountID   int64     `json:"accountId"`
+	AccountID   *int64    `json:"accountId"`
+	WalletID    *int64    `json:"walletId"`
 	ToAccountID *int64    `json:"toAccountId"`
+	ToWalletID  *int64    `json:"toWalletId"`
 	CategoryID  *int64    `json:"categoryId"`
+	BillID      *int64    `json:"billId"`
 	Note        string    `json:"note"`
 	CreatedAt   time.Time `json:"-"`
+}
+
+type Card struct {
+	ID           int64     `json:"id"`
+	Name         string    `json:"name"`
+	StatementDay int       `json:"statementDay"`
+	DueDay       int       `json:"dueDay"`
+	OpeningDate  Date      `json:"openingDate"`
+	Archived     bool      `json:"archived"`
+	CreatedAt    time.Time `json:"-"`
+}
+
+type CardBill struct {
+	ID            int64     `json:"id"`
+	CardID        int64     `json:"cardId"`
+	StatementDate Date      `json:"statementDate"`
+	DueDate       Date      `json:"dueDate"`
+	OpeningAmount int64     `json:"openingAmount"`
+	CreatedAt     time.Time `json:"-"`
 }
 
 type Salary struct {
@@ -101,6 +127,7 @@ type LoanEntry struct {
 	Date          Date      `json:"date"`
 	Amount        int64     `json:"amount"`
 	AccountID     *int64    `json:"accountId"`
+	WalletID      *int64    `json:"walletId"`
 	TransactionID *int64    `json:"-"`
 	Note          string    `json:"note"`
 	CreatedAt     time.Time `json:"-"`
