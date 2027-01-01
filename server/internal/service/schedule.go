@@ -8,17 +8,28 @@ type salaryDue struct {
 	salary model.Salary
 }
 
-type instalmentDue struct {
+type occurrence struct {
 	month model.Date
 	date  model.Date
+}
+
+type schedule struct {
+	start model.Date
+	end   *model.Date
+	day   int
+	every int
 }
 
 func monthStart(date model.Date) model.Date {
 	return date[:8] + "01"
 }
 
+func addMonths(month model.Date, count int) model.Date {
+	return model.DateOf(month.Time().AddDate(0, count, 0))
+}
+
 func nextMonth(month model.Date) model.Date {
-	return model.DateOf(month.Time().AddDate(0, 1, 0))
+	return addMonths(month, 1)
 }
 
 func dayInMonth(month model.Date, day int) model.Date {
@@ -78,16 +89,41 @@ func dueSalaries(salaries []model.Salary, posted map[model.Date]bool, today mode
 	return due
 }
 
-func dueInstalments(sip model.Sip, today model.Date) []instalmentDue {
-	due := []instalmentDue{}
-	for month := monthStart(sip.StartDate); month <= today; month = nextMonth(month) {
-		date := dayInMonth(month, sip.Day)
-		if date > today || (sip.EndDate != nil && date > *sip.EndDate) {
+func (s schedule) until(last model.Date) []occurrence {
+	due := []occurrence{}
+	for month := monthStart(s.start); month <= last; month = addMonths(month, s.every) {
+		date := dayInMonth(month, s.day)
+		if date > last || (s.end != nil && date > *s.end) {
 			break
 		}
-		if date >= sip.StartDate {
-			due = append(due, instalmentDue{month: month, date: date})
+		if date >= s.start {
+			due = append(due, occurrence{month: month, date: date})
 		}
 	}
 	return due
+}
+
+func (s schedule) after(day model.Date) *model.Date {
+	for month := monthStart(s.start); ; month = addMonths(month, s.every) {
+		date := dayInMonth(month, s.day)
+		if s.end != nil && date > *s.end {
+			return nil
+		}
+		if date > day && date >= s.start {
+			return &date
+		}
+	}
+}
+
+func dueInstalments(sip model.Sip, today model.Date) []occurrence {
+	return schedule{start: sip.StartDate, end: sip.EndDate, day: sip.Day, every: 1}.until(today)
+}
+
+func billSchedule(bill model.RecurringBill) schedule {
+	return schedule{
+		start: bill.StartDate,
+		end:   bill.EndDate,
+		day:   bill.StartDate.Time().Day(),
+		every: bill.Months,
+	}
 }

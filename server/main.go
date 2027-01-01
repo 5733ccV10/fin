@@ -122,7 +122,7 @@ func postDueHourly(ctx context.Context, app *service.Service) {
 			return
 		case <-ticker.C:
 			if err := app.PostDue(); err != nil {
-				log.Printf("Couldn't post the salary and SIP instalments that are due: %v", err)
+				log.Printf("Couldn't add the salary, bills and SIP instalments that are due: %v", err)
 			}
 		}
 	}

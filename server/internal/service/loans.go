@@ -54,6 +54,7 @@ SELECT
   (SELECT a.name FROM accounts a WHERE a.id = l.account_id) AS account_name,
   (SELECT w.name FROM wallets w WHERE w.id = l.wallet_id) AS wallet_name
 FROM loan_entries l
+WHERE l.deleted_at IS NULL
 ORDER BY ` + loanOrder).Scan(&entries).Error
 	if err != nil {
 		return nil, err
@@ -65,7 +66,9 @@ ORDER BY ` + loanOrder).Scan(&entries).Error
 
 	views := make([]BorrowerView, 0, len(borrowers))
 	for _, borrower := range borrowers {
-		views = append(views, describeBorrower(borrower, byBorrower[borrower.ID]))
+		if len(byBorrower[borrower.ID]) > 0 {
+			views = append(views, describeBorrower(borrower, byBorrower[borrower.ID]))
+		}
 	}
 	slices.SortStableFunc(views, func(a, b BorrowerView) int {
 		return cmp.Compare(b.Outstanding, a.Outstanding)
@@ -99,29 +102,32 @@ func (s *Service) UpdateLoan(id int64, in LoanInput) error {
 }
 
 func (s *Service) DeleteLoan(id int64) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
-		entry, err := find[model.LoanEntry](tx.Clauses(forUpdate), id, "loan entry")
-		if err != nil {
-			return err
-		}
-		borrower, err := find[model.Borrower](tx.Clauses(forUpdate), entry.BorrowerID, "person")
-		if err != nil {
-			return err
-		}
-		if err := tx.Delete(&model.LoanEntry{}, entry.ID).Error; err != nil {
-			return err
-		}
-		if err := removeCash(tx, entry.TransactionID); err != nil {
-			return err
-		}
-		if err := checkLoans(tx, borrower); err != nil {
-			return err
-		}
-		return tx.Exec(`
-DELETE FROM borrowers b
-WHERE b.id = ?
-  AND NOT EXISTS (SELECT 1 FROM loan_entries l WHERE l.borrower_id = b.id)`, borrower.ID).Error
+	return s.remove(func(tx *gorm.DB) (model.Deletion, error) {
+		return removeLoan(tx, id)
 	})
+}
+
+func removeLoan(tx *gorm.DB, id int64) (model.Deletion, error) {
+	entry, err := find[model.LoanEntry](tx.Clauses(forUpdate), id, "loan entry")
+	if err != nil {
+		return model.Deletion{}, err
+	}
+	borrower, err := find[model.Borrower](tx.Clauses(forUpdate), entry.BorrowerID, "person")
+	if err != nil {
+		return model.Deletion{}, err
+	}
+	if err := tx.Delete(&model.LoanEntry{}, entry.ID).Error; err != nil {
+		return model.Deletion{}, err
+	}
+	if err := removeCash(tx, entry.TransactionID); err != nil {
+		return model.Deletion{}, err
+	}
+	return model.Deletion{
+		Kind:   model.DeletedLoan,
+		Label:  loanSummary(entry, borrower.Name),
+		Date:   &entry.Date,
+		Amount: &entry.Amount,
+	}, checkLoans(tx, borrower)
 }
 
 func (s *Service) RenameBorrower(id int64, in BorrowerInput) error {
@@ -140,12 +146,12 @@ func (s *Service) RenameBorrower(id int64, in BorrowerInput) error {
 		}
 
 		var entries []model.LoanEntry
-		err = tx.Where("borrower_id = ? AND transaction_id IS NOT NULL", id).Find(&entries).Error
+		err = tx.Unscoped().Where("borrower_id = ? AND transaction_id IS NOT NULL", id).Find(&entries).Error
 		if err != nil {
 			return err
 		}
 		for _, entry := range entries {
-			err := tx.Model(&model.Transaction{}).
+			err := tx.Unscoped().Model(&model.Transaction{}).
 				Where("id = ?", *entry.TransactionID).
 				Update("note", loanSummary(entry, name)).Error
 			if err != nil {

@@ -24,6 +24,7 @@ func (s *Service) Salaries() ([]SalaryView, error) {
 SELECT s.*, a.name AS account_name
 FROM salaries s
 JOIN accounts a ON a.id = s.account_id
+WHERE s.deleted_at IS NULL
 ORDER BY s.effective_from DESC`).Scan(&salaries).Error
 	return salaries, err
 }
@@ -63,7 +64,18 @@ func (s *Service) CreateSalary(in SalaryInput) error {
 }
 
 func (s *Service) DeleteSalary(id int64) error {
-	return s.db.Delete(&model.Salary{}, id).Error
+	return s.remove(func(tx *gorm.DB) (model.Deletion, error) {
+		salary, err := find[model.Salary](tx.Clauses(forUpdate), id, "salary entry")
+		if err != nil {
+			return model.Deletion{}, err
+		}
+		return model.Deletion{
+			Kind:   model.DeletedSalary,
+			Label:  "Monthly salary",
+			Date:   &salary.EffectiveFrom,
+			Amount: &salary.Amount,
+		}, tx.Delete(&salary).Error
+	})
 }
 
 func (s *Service) postSalaries(tx *gorm.DB) error {

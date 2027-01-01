@@ -28,7 +28,7 @@ type WalletView struct {
 
 func (s *Service) Wallets() ([]WalletView, error) {
 	wallets := []WalletView{}
-	err := s.db.Raw(walletsQuery + " ORDER BY lower(w.name)").Scan(&wallets).Error
+	err := s.db.Raw(walletsQuery + " WHERE w.deleted_at IS NULL ORDER BY lower(w.name)").Scan(&wallets).Error
 	return wallets, err
 }
 
@@ -63,7 +63,16 @@ func (s *Service) UpdateWallet(id int64, in WalletInput) error {
 }
 
 func (s *Service) DeleteWallet(id int64) error {
-	return s.db.Delete(&model.Wallet{}, id).Error
+	return s.remove(func(tx *gorm.DB) (model.Deletion, error) {
+		wallet, err := find[model.Wallet](tx.Clauses(forUpdate), id, "wallet")
+		if err != nil {
+			return model.Deletion{}, err
+		}
+		if err := checkUnused(tx, "wallet_id", id, wallet.Name, "Delete what uses it first."); err != nil {
+			return model.Deletion{}, err
+		}
+		return model.Deletion{Kind: model.DeletedWallet, Label: wallet.Name}, tx.Delete(&wallet).Error
+	})
 }
 
 func (s *Service) ReconcileWallet(id int64, in ReconcileInput) error {

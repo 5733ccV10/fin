@@ -68,6 +68,13 @@
   --title: #8f6212;
   --gain: #8fd694;
   --loss: #ffa08f;
+  --grid: #2a2c2f;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
   --gap: 10px;
   --raised: inset 1px 1px 0 var(--light), inset -1px -1px 0 var(--dark), 0 0 0 1px var(--edge);
   --sunken: inset 1px 1px 0 var(--dark), inset -1px -1px 0 var(--light);
@@ -454,6 +461,55 @@ tbody tr:focus {
 
 tr:focus .share {
   background: #3c2702;
+}
+
+.charts {
+  align-items: stretch;
+}
+
+.chart {
+  height: 250px;
+  font-family: var(--figures);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0;
+  padding: 9px 12px 0;
+  list-style: none;
+}
+
+.legend li,
+.readout dt {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.legend i,
+.readout i {
+  width: 11px;
+  height: 11px;
+}
+
+.readout {
+  padding: 7px 10px;
+  background: var(--chrome);
+  box-shadow: var(--raised);
+  color: var(--text);
+  font-family: var(--labels);
+}
+
+.readout dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.readout dd {
+  font-family: var(--figures);
 }
 
 .received {

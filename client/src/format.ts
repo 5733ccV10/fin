@@ -10,6 +10,28 @@ const dates = new Intl.DateTimeFormat("en-IN", {
   year: "numeric",
   timeZone: "UTC",
 });
+const months = new Intl.DateTimeFormat("en-IN", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+const moments = new Intl.DateTimeFormat("en-IN", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+const shares = new Intl.NumberFormat("en-IN", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+const short = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
+const units: [number, string][] = [
+  [10_000_000, " Cr"],
+  [100_000, " L"],
+  [1000, " K"],
+];
 
 export function formatMoney(paise: number): string {
   return rupees.format(paise / 100);
@@ -29,6 +51,25 @@ export function formatNumber(value: string | number): string {
 
 export function formatDate(date: string): string {
   return dates.format(new Date(`${date}T00:00:00Z`));
+}
+
+export function formatMonth(date: string): string {
+  return months.format(new Date(`${date}T00:00:00Z`));
+}
+
+export function formatMoment(moment: string): string {
+  return moments.format(new Date(moment));
+}
+
+export function formatPercent(percent: number): string {
+  return `${percent < 0 ? "−" : ""}${shares.format(Math.abs(percent))}%`;
+}
+
+export function formatShort(paise: number): string {
+  const rupees = Math.abs(paise) / 100;
+  const sign = paise < 0 ? "−" : "";
+  const [size, unit] = units.find(([least]) => rupees >= least) ?? [1, ""];
+  return sign + short.format(rupees / size) + unit;
 }
 
 export function today(): string {

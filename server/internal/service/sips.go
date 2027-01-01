@@ -7,6 +7,10 @@ import (
 	"fin/server/internal/model"
 )
 
+const instalmentUnrecorded = `NOT EXISTS (
+  SELECT 1 FROM trades t WHERE t.id = n.trade_id AND t.deleted_at IS NULL
+)`
+
 type SipInput struct {
 	Name      string      `json:"name"`
 	AccountID int64       `json:"accountId"`
@@ -47,6 +51,7 @@ SELECT s.*, i.name, a.name AS account_name
 FROM sips s
 JOIN instruments i ON i.id = s.instrument_id
 JOIN accounts a ON a.id = s.account_id
+WHERE s.deleted_at IS NULL
 ORDER BY lower(i.name), s.id`).Scan(&sips).Error
 	return sips, err
 }
@@ -59,7 +64,7 @@ FROM sip_instalments n
 JOIN sips s ON s.id = n.sip_id
 JOIN instruments i ON i.id = s.instrument_id
 JOIN accounts a ON a.id = s.account_id
-WHERE n.trade_id IS NULL
+WHERE s.deleted_at IS NULL AND ` + instalmentUnrecorded + `
 ORDER BY n.skipped, n.due_date, lower(i.name)`).Scan(&instalments).Error
 	return instalments, err
 }
@@ -90,7 +95,7 @@ func (s *Service) UpdateSip(id int64, in SipInput) error {
 		if err := tx.Save(&sip).Error; err != nil {
 			return err
 		}
-		err = tx.Exec("DELETE FROM sip_instalments WHERE sip_id = ? AND trade_id IS NULL AND NOT skipped", id).Error
+		err = tx.Exec("DELETE FROM sip_instalments n WHERE n.sip_id = ? AND NOT n.skipped AND "+instalmentUnrecorded, id).Error
 		if err != nil {
 			return err
 		}
@@ -104,26 +109,41 @@ func (s *Service) UpdateSip(id int64, in SipInput) error {
 }
 
 func (s *Service) DeleteSip(id int64) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	return s.remove(func(tx *gorm.DB) (model.Deletion, error) {
 		sip, err := find[model.Sip](tx.Clauses(forUpdate), id, "SIP")
 		if err != nil {
-			return err
+			return model.Deletion{}, err
 		}
-		if err := tx.Delete(&sip).Error; err != nil {
-			return err
+		instrument, err := find[model.Instrument](tx, sip.InstrumentID, "investment")
+		if err != nil {
+			return model.Deletion{}, err
 		}
-		return removeUnusedInstrument(tx, sip.InstrumentID)
+		return model.Deletion{
+			Kind:   model.DeletedSip,
+			Label:  instrument.Name,
+			Date:   &sip.StartDate,
+			Amount: &sip.Amount,
+		}, tx.Delete(&sip).Error
 	})
+}
+
+func openInstalment(tx *gorm.DB, id int64) (model.SipInstalment, error) {
+	instalment, err := find[model.SipInstalment](tx.Clauses(forUpdate), id, "instalment")
+	if err != nil {
+		return instalment, err
+	}
+	recorded, err := isLive[model.Trade](tx, instalment.TradeID)
+	if err == nil && recorded {
+		err = conflict("This instalment is already recorded.")
+	}
+	return instalment, err
 }
 
 func (s *Service) RecordInstalment(id int64, in InstalmentInput) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		instalment, err := find[model.SipInstalment](tx.Clauses(forUpdate), id, "instalment")
+		instalment, err := openInstalment(tx, id)
 		if err != nil {
 			return err
-		}
-		if instalment.TradeID != nil {
-			return conflict("This instalment is already recorded.")
 		}
 		sip, err := find[model.Sip](tx, instalment.SipID, "SIP")
 		if err != nil {
@@ -155,14 +175,12 @@ func (s *Service) RecordInstalment(id int64, in InstalmentInput) error {
 
 func (s *Service) SkipInstalment(id int64, in SkipInput) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		instalment, err := find[model.SipInstalment](tx.Clauses(forUpdate), id, "instalment")
+		instalment, err := openInstalment(tx, id)
 		if err != nil {
 			return err
 		}
-		if instalment.TradeID != nil {
-			return conflict("This instalment is already recorded.")
-		}
 		instalment.Skipped = in.Skipped
+		instalment.TradeID = nil
 		return tx.Save(&instalment).Error
 	})
 }

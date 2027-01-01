@@ -199,14 +199,14 @@ export function FormDialog({
 export function ConfirmDialog({
   title,
   confirmLabel = "Delete",
-  done = "Deleted.",
+  done,
   onClose,
   onConfirm,
   children,
 }: {
   title: string;
   confirmLabel?: string;
-  done?: string;
+  done: string;
   onClose: () => void;
   onConfirm: () => Promise<void>;
   children: ReactNode;
@@ -243,7 +243,12 @@ export function ConfirmDialog({
 
 export function confirmDelete(title: string, question: string, path: string) {
   showDialog((close) => (
-    <ConfirmDialog title={title} onClose={close} onConfirm={() => api.remove(path)}>
+    <ConfirmDialog
+      title={title}
+      done="Deleted. You can restore it on the Deleted page."
+      onClose={close}
+      onConfirm={() => api.remove(path)}
+    >
       {question}
     </ConfirmDialog>
   ));

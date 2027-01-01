@@ -144,7 +144,7 @@ export function TransactionDialog({
         </p>
       )}
       {nothingToUse && (
-        <p className="hint">Add a bank account, a wallet or a card on its page first.</p>
+        <p className="hint">Add a bank account, a wallet or a card on the Accounts page first.</p>
       )}
       {isPayment ? (
         <>

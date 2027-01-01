@@ -49,14 +49,18 @@ func (s *Service) UpdateCategory(id int64, in CategoryInput) error {
 }
 
 func (s *Service) DeleteCategory(id int64) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
-		category, err := find[model.Category](tx, id, "category")
+	return s.remove(func(tx *gorm.DB) (model.Deletion, error) {
+		category, err := find[model.Category](tx.Clauses(forUpdate), id, "category")
 		if err != nil {
-			return err
+			return model.Deletion{}, err
 		}
 		if category.Code != nil {
-			return conflict("%s is used by the app and can't be deleted.", category.Name)
+			return model.Deletion{}, conflict("%s is used by the app and can't be deleted.", category.Name)
 		}
-		return tx.Delete(&category).Error
+		err = checkUnused(tx, "category_id", id, category.Name, "Change what uses it first, or archive it instead.")
+		if err != nil {
+			return model.Deletion{}, err
+		}
+		return model.Deletion{Kind: model.DeletedCategory, Label: category.Name}, tx.Delete(&category).Error
 	})
 }
