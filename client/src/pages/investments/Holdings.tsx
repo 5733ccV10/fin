@@ -128,7 +128,7 @@ const tradeColumns: Column<Trade>[] = [
   { label: "Quantity", end: true, cell: (trade) => formatNumber(trade.quantity) },
   { label: "Price", end: true, cell: (trade) => formatNumber(trade.price) },
   { label: "Total", end: true, cell: (trade) => formatAmount(trade.amount) },
-  { label: "Account", cell: (trade) => trade.accountName ?? "–" },
+  { label: "Account", cell: (trade) => trade.accountName ?? trade.walletName ?? "–" },
 ];
 
 const tradeActions: RowAction<Trade>[] = [

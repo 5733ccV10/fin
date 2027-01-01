@@ -1,14 +1,16 @@
 import { api } from "../../api";
 import { FormDialog } from "../../components/Dialog";
 import {
-  AccountField,
-  accountIdOf,
   DateField,
   noAccount,
   NumberField,
+  readSource,
   Segments,
+  SourceField,
+  sourceOf,
   SuggestField,
   TextField,
+  walletsOf,
   type Choice,
 } from "../../components/Fields";
 import {
@@ -19,23 +21,21 @@ import {
   today,
 } from "../../format";
 import { useApi, useForm } from "../../hooks";
-import type { Account, Instrument, InstrumentKind, Trade, TradeSide } from "../../types";
-
-function startingAccount(trade?: Trade): string {
-  if (!trade) return "";
-  return trade.accountId === null ? noAccount : String(trade.accountId);
-}
+import type { Account, Instrument, InstrumentKind, Trade, TradeSide, Wallet } from "../../types";
 
 export function TradeDialog({
   kind,
   trade,
+  broker,
   onClose,
 }: {
   kind: InstrumentKind;
   trade?: Trade;
+  broker?: number;
   onClose: () => void;
 }) {
   const accounts = useApi<Account[]>("/accounts");
+  const wallets = useApi<Wallet[]>("/wallets");
   const instruments = useApi<Instrument[]>("/instruments");
   const { values, set } = useForm({
     name: trade?.name ?? "",
@@ -45,7 +45,7 @@ export function TradeDialog({
     price: trade?.price ?? "",
     charges: trade && trade.charges > 0 ? moneyToText(trade.charges) : "",
     amount: trade ? moneyToText(trade.amount) : "",
-    accountId: startingAccount(trade),
+    source: trade ? sourceOf(trade) || noAccount : sourceOf({ walletId: broker }),
     note: trade?.note ?? "",
   });
 
@@ -56,6 +56,7 @@ export function TradeDialog({
   ];
 
   const save = async () => {
+    const { accountId, walletId } = readSource(values.source);
     const body = {
       kind,
       name: values.name,
@@ -65,7 +66,8 @@ export function TradeDialog({
       price: parseDecimal(values.price, isFund ? "The NAV" : "The price"),
       charges: isFund ? 0 : parseOptionalMoney(values.charges, "Charges"),
       amount: isFund ? parseMoney(values.amount, "The amount") : 0,
-      accountId: accountIdOf(values.accountId),
+      accountId,
+      walletId,
       note: values.note,
     };
     await (trade ? api.put(`/trades/${trade.id}`, body) : api.post("/trades", body));
@@ -124,13 +126,14 @@ export function TradeDialog({
           onChange={(charges) => set("charges", charges)}
         />
       )}
-      <AccountField
+      <SourceField
         label={values.side === "buy" ? "Paid from" : "Received in"}
         hint="If the opening balance already accounts for this, choose the last option."
-        value={values.accountId}
-        accounts={accounts.data ?? []}
+        value={values.source}
+        accounts={accounts.data}
+        wallets={walletsOf("broker", wallets.data)}
         allowNone="Don't change any balance"
-        onChange={(accountId) => set("accountId", accountId)}
+        onChange={(source) => set("source", source)}
       />
       <DateField label="Date" value={values.date} onChange={(date) => set("date", date)} />
       <TextField label="Note" value={values.note} onChange={(note) => set("note", note)} />

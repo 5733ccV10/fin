@@ -9,15 +9,17 @@ import (
 )
 
 const (
-	methodBank = "bank"
-	methodCash = "cash"
-	methodCard = "card"
+	methodBank   = "bank"
+	methodCash   = "cash"
+	methodBroker = "broker"
+	methodCard   = "card"
 )
 
 const transactionColumns = `
 t.*,
 a.name AS account_name,
 w.name AS wallet_name,
+w.kind AS wallet_kind,
 b.name AS to_account_name,
 v.name AS to_wallet_name,
 c.name AS category_name,
@@ -58,6 +60,7 @@ type TransactionView struct {
 	model.Transaction
 	AccountName   *string     `json:"accountName"`
 	WalletName    *string     `json:"walletName"`
+	WalletKind    *string     `json:"walletKind"`
 	ToAccountName *string     `json:"toAccountName"`
 	ToWalletName  *string     `json:"toWalletName"`
 	CategoryName  *string     `json:"categoryName"`
@@ -106,11 +109,13 @@ func (s *Service) Transactions(filter TransactionFilter) (TransactionPage, error
 	case methodBank:
 		query = query.Where("t.kind IN (?, ?) AND t.account_id IS NOT NULL", model.KindExpense, model.KindCardPayment)
 	case methodCash:
-		query = query.Where("t.kind IN (?, ?) AND t.wallet_id IS NOT NULL", model.KindExpense, model.KindCardPayment)
+		query = query.Where("t.kind IN (?, ?) AND w.kind = ?", model.KindExpense, model.KindCardPayment, model.WalletCash)
+	case methodBroker:
+		query = query.Where("t.kind = ? AND w.kind = ?", model.KindExpense, model.WalletBroker)
 	case methodCard:
 		query = query.Where("t.kind = ? AND t.bill_id IS NOT NULL", model.KindExpense)
 	default:
-		return page, invalid("Choose bank transfer, cash or credit card.")
+		return page, invalid("Choose bank transfer, cash, broker wallet or credit card.")
 	}
 	if filter.CategoryID != 0 {
 		query = query.Where("t.category_id = ?", filter.CategoryID)
@@ -287,6 +292,9 @@ func (s *Service) fillTransaction(tx *gorm.DB, entry *model.Transaction, in Tran
 			}
 		}
 	case model.KindCardPayment:
+		if err := checkNotBroker(tx, from); err != nil {
+			return err
+		}
 		if err := checkBillPayment(tx, *entry, idOrZero(in.BillID), in.Amount); err != nil {
 			return err
 		}

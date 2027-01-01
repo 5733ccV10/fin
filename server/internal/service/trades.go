@@ -19,6 +19,7 @@ type TradeInput struct {
 	Charges   int64           `json:"charges"`
 	Amount    int64           `json:"amount"`
 	AccountID *int64          `json:"accountId"`
+	WalletID  *int64          `json:"walletId"`
 	Note      string          `json:"note"`
 }
 
@@ -27,6 +28,7 @@ type TradeView struct {
 	Kind        string  `json:"kind"`
 	Name        string  `json:"name"`
 	AccountName *string `json:"accountName"`
+	WalletName  *string `json:"walletName"`
 	FromIpo     bool    `json:"fromIpo"`
 	FromSip     bool    `json:"fromSip"`
 }
@@ -39,6 +41,7 @@ SELECT
   i.kind,
   i.name,
   a.name AS account_name,
+  w.name AS wallet_name,
   EXISTS (SELECT 1 FROM ipos p WHERE p.trade_id = t.id) AS from_ipo,
   EXISTS (
     SELECT 1 FROM sip_instalments n
@@ -48,6 +51,7 @@ SELECT
 FROM trades t
 JOIN instruments i ON i.id = t.instrument_id
 LEFT JOIN accounts a ON a.id = t.account_id
+LEFT JOIN wallets w ON w.id = t.wallet_id
 WHERE t.deleted_at IS NULL
 ORDER BY t.date DESC, t.id DESC`).Scan(&trades).Error
 	return trades, err
@@ -127,8 +131,12 @@ func (s *Service) saveTrade(tx *gorm.DB, trade *model.Trade, instrument model.In
 	if in.Side == model.SideBuy {
 		cash = -amount
 	}
+	from := place{AccountID: in.AccountID, WalletID: in.WalletID}
+	if err := checkTradingPlace(tx, from); err != nil {
+		return err
+	}
 	transactionID, err := s.syncCash(
-		tx, model.KindInvestment, trade.TransactionID, place{AccountID: in.AccountID},
+		tx, model.KindInvestment, trade.TransactionID, from,
 		in.Date, cash, tradeSummary(in.Side, in.Quantity, instrument.Name))
 	if err != nil {
 		return err
@@ -142,6 +150,7 @@ func (s *Service) saveTrade(tx *gorm.DB, trade *model.Trade, instrument model.In
 	trade.Charges = in.Charges
 	trade.Amount = amount
 	trade.AccountID = in.AccountID
+	trade.WalletID = in.WalletID
 	trade.TransactionID = transactionID
 	trade.Note = note
 	if err := tx.Save(trade).Error; err != nil {

@@ -10,8 +10,11 @@ export type Account = {
   blocked: number;
 };
 
+export type WalletKind = "cash" | "broker";
+
 export type Wallet = {
   id: number;
+  kind: WalletKind;
   name: string;
   openingBalance: number;
   openingDate: string;
@@ -78,6 +81,7 @@ export type Transaction = {
   note: string;
   accountName: string | null;
   walletName: string | null;
+  walletKind: WalletKind | null;
   toAccountName: string | null;
   toWalletName: string | null;
   categoryName: string | null;
@@ -232,7 +236,9 @@ export type Trade = {
   charges: number;
   amount: number;
   accountId: number | null;
+  walletId: number | null;
   accountName: string | null;
+  walletName: string | null;
   note: string;
   fromIpo: boolean;
   fromSip: boolean;
@@ -295,6 +301,7 @@ export type OptionPosition = {
   closePremium: string | null;
   closeCharges: number;
   accountId: number | null;
+  walletId: number | null;
   accountName: string | null;
   price: string | null;
   priceDate: string | null;

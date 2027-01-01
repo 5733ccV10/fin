@@ -7,6 +7,7 @@ import {
   SourceField,
   sourceOf,
   TextField,
+  walletsOf,
 } from "../components/Fields";
 import { formatDate, formatMoney, moneyToText, parseMoney, today } from "../format";
 import { useApi, useForm } from "../hooks";
@@ -73,7 +74,7 @@ export function BillPaymentDialog({
         label="Paid from"
         value={values.source}
         accounts={accounts.data}
-        wallets={wallets.data}
+        wallets={walletsOf("cash", wallets.data)}
         onChange={(source) => set("source", source)}
       />
       <DateField label="Date" value={values.date} onChange={(date) => set("date", date)} />

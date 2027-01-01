@@ -21,6 +21,7 @@ type OptionInput struct {
 	OpenPremium decimal.Decimal `json:"openPremium"`
 	OpenCharges int64           `json:"openCharges"`
 	AccountID   *int64          `json:"accountId"`
+	WalletID    *int64          `json:"walletId"`
 	Note        string          `json:"note"`
 }
 
@@ -219,6 +220,7 @@ func (s *Service) fillOption(position *model.OptionPosition, in OptionInput) err
 	position.OpenPremium = in.OpenPremium
 	position.OpenCharges = in.OpenCharges
 	position.AccountID = in.AccountID
+	position.WalletID = in.WalletID
 	position.Note = note
 	return nil
 }
@@ -233,10 +235,13 @@ func (s *Service) saveOption(tx *gorm.DB, position *model.OptionPosition) error 
 	}
 
 	label := optionLabel(*position)
-	var err error
-	account := place{AccountID: position.AccountID}
+	from := place{AccountID: position.AccountID, WalletID: position.WalletID}
+	err := checkTradingPlace(tx, from)
+	if err != nil {
+		return err
+	}
 	position.OpenTransactionID, err = s.syncCash(
-		tx, model.KindInvestment, position.OpenTransactionID, account, position.OpenedOn, opened, "Opened "+label)
+		tx, model.KindInvestment, position.OpenTransactionID, from,position.OpenedOn, opened, "Opened "+label)
 	if err != nil {
 		return err
 	}
@@ -245,7 +250,7 @@ func (s *Service) saveOption(tx *gorm.DB, position *model.OptionPosition) error 
 		closedOn = *position.ClosedOn
 	}
 	position.CloseTransactionID, err = s.syncCash(
-		tx, model.KindInvestment, position.CloseTransactionID, account, closedOn, closed, "Closed "+label)
+		tx, model.KindInvestment, position.CloseTransactionID, from, closedOn, closed, "Closed "+label)
 	if err != nil {
 		return err
 	}

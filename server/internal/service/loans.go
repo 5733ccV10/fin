@@ -185,12 +185,16 @@ func (s *Service) saveLoan(tx *gorm.DB, entry *model.LoanEntry, borrower model.B
 	entry.WalletID = in.WalletID
 	entry.Note = note
 
+	from := place{AccountID: in.AccountID, WalletID: in.WalletID}
+	if err := checkNotBroker(tx, from); err != nil {
+		return err
+	}
 	cash := in.Amount
 	if in.Kind == model.LoanLent {
 		cash = -in.Amount
 	}
 	entry.TransactionID, err = s.syncCash(
-		tx, model.KindLoan, entry.TransactionID, place{AccountID: in.AccountID, WalletID: in.WalletID},
+		tx, model.KindLoan, entry.TransactionID, from,
 		in.Date, cash, loanSummary(*entry, borrower.Name))
 	if err != nil {
 		return err
